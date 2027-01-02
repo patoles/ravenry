@@ -7,6 +7,8 @@ import AppKit
 
 /// The past conversations as last read.
 struct PastList {
+    /// Read again at the next draw (projects just added).
+    mutating func forget() { at = .distantPast }
     var rows: [[String: Any]] = []
     var ready = false, reading = false, asked = false
     var recent = 0, total = 0
@@ -48,10 +50,20 @@ extension DeskView {
     /// The ones to pick up: not the one open in the middle, none that works or waits for the person now.
     func ndPastRows(_ st: HubState) -> [[String: Any]] {
         var busyIds: Set<String> = []
+        // A conversation of Ravenry's stands for its own work's: not listed twice.
+        for r in ndTalkRows(st) {
+            if let sf = r["surfaceId"] as? String, let id = st.find("\(talkPid(r))/\(sf)")?.session.sessionId { busyIds.insert(id) }
+            for s in st.work(r["work"] as? String)?.sessions ?? [] { if let id = s["sessionId"] as? String { busyIds.insert(id) } }
+        }
         for x in st.deskSessions where !["idle", "stale"].contains(x.group) || x.key == selectedSession { if let id = st.find(x.key)?.session.sessionId { busyIds.insert(id) } }
         if let k = selectedSession, let id = st.find(k)?.session.sessionId { busyIds.insert(id) }
         if let p = nd.pastShown { busyIds.insert(p) }
-        return nd.past.rows.filter { !busyIds.contains($0["sessionId"] as? String ?? "") }
+        let rows = nd.past.rows.filter { !busyIds.contains($0["sessionId"] as? String ?? "") }, talks = ndTalkPast(st)
+        if talks.isEmpty { return rows }
+        return (talks + rows).enumerated().sorted { a, b in
+            let x = When.date(a.element["lastAt"] as? String) ?? .distantPast, y = When.date(b.element["lastAt"] as? String) ?? .distantPast
+            return x != y ? x > y : a.offset < b.offset
+        }.map(\.element)
     }
 
     func ndPastCount(_ n: Int) -> String {
@@ -94,7 +106,7 @@ extension DeskView {
         let id = r["sessionId"] as? String ?? "", title = r["title"] as? String ?? "", kind = r["assistant"] as? String ?? ""
         let project = (r["project"] as? [String: Any])?["name"] as? String ?? t("nd.noProject")
         let branch = (r["branch"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        let mark = Icon(["claude", "codex"].contains(kind) ? "agent-\(kind)" : "ask", "tx", size: 18)
+        let mark = Icon(NDFirst.order.contains(kind) ? "agent-\(kind)" : "ask", "tx", size: 18)
         mark.setAccessibilityLabel(ND.agentName(kind) ?? "")
         let b = branch.map { n -> NSView in
             let l = ND.mono(n)
@@ -131,10 +143,12 @@ extension DeskView {
 
     /// Opens one in the middle to read; one open in Ravenry opens as it is.
     func ndOpenPast(_ id: String) {
+        if id.hasPrefix("talk:") { ndOpenTalk(String(id.dropFirst(5))); return }
         guard let r = nd.past.rows.first(where: { $0["sessionId"] as? String == id }) else { return }
         log.append("past open \(id)")
         if let k = ndOpenKey(r) { openChat(k); return }
         workChosen(nil)
+        nd.talks.open = nil; nd.talks.one = nil; nd.talks.card = nil
         nd.pastShown = id
         let c = DeskChat(key: "past:\(id)", hub: host?.hub)
         c.past = id
@@ -158,6 +172,7 @@ extension DeskView {
     /// Goes on with it: in the same folder; its project added first when it is not in Ravenry yet; moved here when
     /// another terminal still has it.
     func ndContinue(_ id: String) {
+        if id.hasPrefix("talk:") { ndOpenTalk(String(id.dropFirst(5))); return }
         guard let hub = host?.hub, nd.going == nil, let r = nd.past.rows.first(where: { $0["sessionId"] as? String == id }) else { return }
         log.append("continue \(id)")
         nd.errors[id] = nil
@@ -200,6 +215,7 @@ extension DeskView {
                 nd.past.at = .distantPast
             } else if Date().timeIntervalSince(g.since) > 60 { nd.going = nil; nd.errors[g.id] = t("nd.noAnswer") }
         }
+        ndTalkFollow(st)
         if nd.pastShown != nil, selected != nil || selectedCall != nil || selectedSession != nil { nd.pastShown = nil }
         if nd.pastShown == nil, nd.chat != nil { nd.chat?.active = false; nd.chat = nil; nd.pastCard = nil }
         if detailShown { nd.boxOpen = false }

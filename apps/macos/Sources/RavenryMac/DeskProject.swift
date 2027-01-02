@@ -138,14 +138,14 @@ extension DeskView {
                     left.append(r)
                 }
             }
-            let talk = textButton(t("pp.talkAbout"), "ask", key: "pp:talkAbout") { [weak self] in self?.talkAbout(t("pp.talkAboutSeed", ["name": p.name])) }
+            let talk = textButton(t("pp.talkAbout"), "ask", key: "pp:talkAbout") { [weak self] in self?.talkAbout(t("pp.talkAboutSeed", ["name": p.name]), project: p.id) }
             left.append(hstack([talk, spring()], spacing: 10))
         }
         var right: [NSView] = []
         if let b = d?["brief"] as? [String: Any] { right.append(briefCard(pid, b)) }
         else if d != nil {
             // No brief yet (translated from Write the brief): its intent drafted with the Talk lead, never a session prompt.
-            let draft = RButton(t("pp.draftInTalk"), .link) { [weak self] in self?.talkAbout(t("pp.draftBriefSeed", ["name": p.name])) }.sizedText(13.5)
+            let draft = RButton(t("pp.draftInTalk"), .link) { [weak self] in self?.talkAbout(t("pp.draftBriefSeed", ["name": p.name]), project: p.id) }.sizedText(13.5)
             draft.titleColor = "work"
             buttons["pp:draftBrief"] = draft
             let head = hstack([label(t("pp.brief"), Fonts.pt(15, .bold)), spring(), draft], spacing: 8)

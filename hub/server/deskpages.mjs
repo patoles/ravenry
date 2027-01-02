@@ -97,7 +97,7 @@ export function ideasPage({ ideas = {}, talk = {}, works = [], names = {}, now =
       title: i.kind === 'work' ? (i.work && i.work.title) || i.text : i.text,
       project: (i.work && i.work.project) || i.project || null,
       projectName: (i.work && i.work.projectName) || name(i.project) || null,
-      from: { model: (i.from && i.from.model) || null, family: (i.from && i.from.family) || 'other', at: (i.from && i.from.at) || i.at, reply: (i.from && i.from.reply) || null, open: !!(i.from && openReplies.has(i.from.reply)) },
+      from: { model: (i.from && i.from.model) || null, family: (i.from && i.from.family) || 'other', at: (i.from && i.from.at) || i.at, reply: (i.from && i.from.reply) || null, talk: i.talk || null, open: !!(i.from && openReplies.has(i.from.reply)) },
       work: i.work && i.work.id ? { id: i.work.id, title: i.work.title || null } : null,
       at: i.at,
     });

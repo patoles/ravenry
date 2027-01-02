@@ -7,11 +7,12 @@ import AppKit
 extension DeskView {
     /// Something works: a task under way, one being checked, one waiting on someone else.
     func ndWorks(_ st: HubState, _ ws: [HubWork], _ ds: [HubDeskSession]) -> Bool {
-        !DeskView.plans(st, ws).isEmpty || ds.contains { $0.group == "moving" && !$0.inWork } || ws.contains { $0.checking || $0.sentBack } || !st.deskWaits.isEmpty
+        !DeskView.plans(st, ws).isEmpty || ds.contains { $0.group == "moving" && !$0.inWork } || ws.contains { $0.checking || $0.sentBack } || !st.deskWaits.isEmpty || !ndTalkWorking(st).isEmpty
     }
 
     func ndMain(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> [NSView] {
         ndFetchPast()
+        ndTalkHome()
         nd.wait.set(ndRight(st, ws, calls, ds), layout: false)
         pinHeads = []
         let waits = nd.shown, works = ndWorks(st, ws, ds)
@@ -42,8 +43,9 @@ extension DeskView {
         }
         let past = ndPastRows(st)
         let all = nd.past.count(shown: past.count)
-        if works {
-            // Folded to their counts under what works.
+        let folded = works || (full && nd.talks.options)
+        if folded {
+            // Folded to their counts under what works, or under the box's options.
             out.append(ND.space(ndRail ? 8 : 16))
             out.append(part("nd:pastFold", "\(all)|\(nd.pastOpen)|\(nd.past.ready)") {
                 ndFold("nd:past", t("nd.pickUp"), ndPastCount(all), open: nd.pastOpen) { [weak self] in
@@ -54,6 +56,7 @@ extension DeskView {
                 }
             })
             if nd.pastOpen { out.append(ND.space(8)); out += ndPastList(st, past, most: nd.pastAll ? .max : 5, calm: !waits.isEmpty) }
+            if works {
             out.append(ND.space(ndRail ? 8 : 16))
             let done = ws.filter { $0.state == "accepted" }.count
             out.append(part("nd:doneFold", "\(done)|\(nd.doneOpen)") {
@@ -65,6 +68,7 @@ extension DeskView {
                 }
             })
             if nd.doneOpen { out.append(ND.space(8)); out += ndDone(ws) }
+            }
         } else {
             out.append(ND.space(24))
             let most = nd.pastAll ? Int.max : waits.isEmpty ? 5 : 3
@@ -100,6 +104,7 @@ extension DeskView {
     /// The conversation or the task open in the middle closes: the Desk as it was.
     func ndClose() {
         nd.pastShown = nil
+        nd.talks.open = nil; nd.talks.one = nil; nd.talks.card = nil
         nd.chat?.active = false
         select(work: nil)
     }
@@ -117,6 +122,7 @@ extension DeskView {
         log.append("box open")
         nd.boxOpen = true
         nd.pastShown = nil
+        nd.talks.open = nil; nd.talks.one = nil; nd.talks.card = nil
         workChosen(nil)
         wantFocus = "nd:box"
         column.contentView.scroll(to: .zero)
@@ -126,7 +132,7 @@ extension DeskView {
     /// The box whole (A2): the question over it, the words, the projects as buttons, Send.
     private func ndBox(_ st: HubState) -> [NSView] {
         let names = ndBoxProjects(st), picked = ndBoxPicked(st)
-        let sig = DeskView.sigOf([names.map { [$0.id, $0.name] }, picked ?? "", nd.boxNone, nd.boxOpen, ndRail, "\(draftGen["nd:box"] ?? 0)"])
+        let sig = DeskView.sigOf([names.map { [$0.id, $0.name] }, picked ?? "", nd.boxNone, nd.boxOpen, ndRail, "\(draftGen["nd:box"] ?? 0)", ndOptionsSig(), (DeskAttach.picks["nd:box"] ?? []).map(\.id)])
         let box = part("nd:box", sig) { () -> NSView in
             let f = DeskWrapField(t("nd.boxPh"), value: drafts["nd:box"] ?? "")
             f.font = NSFont.systemFont(ofSize: 14)
@@ -134,14 +140,20 @@ extension DeskView {
             fields["nd:box"] = f
             let send = ndSend("nd:boxSend") { [weak self] in self?.ndSay() }
             let has = { (s: String) in !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            ndLight(send, has(f.stringValue))
-            f.onChange = { [weak self, weak send] v in self?.typed { self?.drafts["nd:box"] = v }; if let send { self?.ndLight(send, has(v)) } }
+            ndLight(send, !nd.talks.busy.contains("box") && (has(f.stringValue) || !(DeskAttach.picks["nd:box"] ?? []).isEmpty))
+            f.onChange = { [weak self, weak send] v in
+                self?.typed { self?.drafts["nd:box"] = v }
+                self?.ndBoxTyped(v)
+                if let send { self?.ndLight(send, self?.nd.talks.busy.contains("box") != true && (has(v) || !(DeskAttach.picks["nd:box"] ?? []).isEmpty)) }
+            }
             f.onSubmit = { [weak self] _ in self?.ndSay() }
             let room = Flipped()
             room.translatesAutoresizingMaskIntoConstraints = false
             room.addSubview(f)
             NSLayoutConstraint.activate([f.leadingAnchor.constraint(equalTo: room.leadingAnchor, constant: 0), f.trailingAnchor.constraint(equalTo: room.trailingAnchor), f.topAnchor.constraint(equalTo: room.topAnchor),
-                                         f.bottomAnchor.constraint(lessThanOrEqualTo: room.bottomAnchor), room.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)])
+                                         f.bottomAnchor.constraint(lessThanOrEqualTo: room.bottomAnchor), room.heightAnchor.constraint(greaterThanOrEqualToConstant: nd.talks.options && nd.talks.new ? 18 : 48)])
+            DeskAttach.boxes["nd:box"] = DeskPicksPlace(room, f)
+            if let strip = picksStrip("nd:box") { DeskAttach.putOver(strip, in: room, field: f) }
             // Up to four, each its button; more of them, the last three used and the rest under More.
             let most = names.count > 4 ? 3 : 4
             var chips: [NSView?] = names.prefix(most).map { p in
@@ -150,22 +162,25 @@ extension DeskView {
             // One picked from the list past the first three keeps its own button.
             if let id = picked, !names.prefix(most).contains(where: { $0.id == id }), let p = names.first(where: { $0.id == id }) { chips.append(ndChip(p.name, on: true, key: "nd:chip:\(id)") {}) }
             if names.count > most { chips.append(ndChip(t("nd.more"), on: false, icon: "down", key: "nd:more") { [weak self] in self?.ndProjects() }) }
-            let new = ndQuiet(t("nd.newProject"), icon: "plus", key: "nd:boxNew") { [weak self] in self?.host?.newProject() }
-            let none = ndQuiet(t("nd.noProject"), icon: nil, on: nd.boxNone, key: "nd:none") { [weak self] in self?.nd.boxNone = true; self?.nd.boxProject = nil; self?.log.append("box no project"); self?.ndAgain() }
+            let new = ndQuiet(t("nd.newProject"), icon: "plus", on: nd.talks.new, key: "nd:boxNew") { [weak self] in self?.ndNewProject() }
+            let none = ndQuiet(t("nd.noProject"), icon: nil, on: nd.boxNone && !nd.talks.new, key: "nd:none") { [weak self] in self?.nd.talks.new = false; self?.nd.boxNone = true; self?.nd.boxProject = nil; self?.log.append("box no project"); self?.ndAgain() }
             let row = buttonRow(chips + [new, none], spacing: 8)
-            let foot = hstack([spring(), send], spacing: 8)
+            let foot = ndBoxFoot(f, send: send)
             let b = NDFocusBox(fill: "sheet", ring: "nd-boxring", radius: 14)
             b.translatesAutoresizingMaskIntoConstraints = false
             b.ringWidth = 1.5
             b.field = f
-            let col = vstack([room, row, ND.rule(), foot], spacing: 16)
+            let col = vstack([room, row, ND.rule()] + (nd.talks.options ? [ndBoxOptions(st), ND.rule()] : []) + [foot], spacing: 16)
             b.addSubview(col)
             NSLayoutConstraint.activate([col.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 16), col.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -16),
                                          col.topAnchor.constraint(equalTo: b.topAnchor, constant: 16), col.bottomAnchor.constraint(equalTo: b.bottomAnchor, constant: -16)])
-            return b
+            let well = DeskDropRow(b)
+            well.onItems = { [weak self] items in self?.ndAttach("nd:box", items) }
+            return well
         }
+        let err = nd.talks.errors["box"]
         return [part("nd:boxTitle", "") { ND.slot(hstack([ND.title(t("nd.boxTitle")), spring()], spacing: 0), 48) }, ND.space(ndRail ? 8 : 16), box, ND.space(8),
-                part("nd:boxUnder", "") { ND.small(t("nd.boxUnder")) }]
+                part("nd:boxUnder", err ?? "") { ND.small(err ?? t("nd.boxUnder"), err != nil ? "bad" : "tx2") }]
     }
 
     /// The projects as the box offers them: the last used first.
@@ -178,28 +193,27 @@ extension DeskView {
 
     /// The one it is about: the one pressed, else the last used; none once No project is.
     func ndBoxPicked(_ st: HubState) -> String? {
-        nd.boxNone ? nil : nd.boxProject.flatMap { st.project($0)?.id } ?? ndBoxProjects(st).first?.id
+        nd.boxNone || nd.talks.new ? nil : nd.boxProject.flatMap { st.project($0)?.id } ?? ndBoxProjects(st).first?.id
     }
 
     func ndPickProject(_ id: String) {
         nd.boxNone = false
+        nd.talks.new = false
         nd.boxProject = id
         log.append("box project \(nd.boxProject ?? "none")")
         wantFocus = "nd:box"
         ndAgain()
     }
 
-    /// Send: a conversation about it, in Talk until the conversation opens on the Desk itself; the project picked said
-    /// in the words, since Talk takes none apart.
-    private func ndSay() {
-        let v = (fields["nd:box"]?.stringValue ?? drafts["nd:box"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !v.isEmpty else { nudge("nd:box", t("desk.typeFirst")); return }
-        let name = current.flatMap { st in ndBoxPicked(st).flatMap { st.project($0)?.name } }
-        drafts["nd:box"] = nil
-        nd.boxOpen = false
-        log.append("box say")
-        talkAbout("")
-        talkPage.send(name.map { t("nd.inProject", ["project": $0, "words": v]) } ?? v)
+    /// New project, from the box or the sidebar: the box itself, its options open on the new one.
+    func ndNewProject() {
+        nd.talks.new = true; nd.talks.options = true; nd.boxNone = false
+        log.append("box new project")
+        if nd.boxFull, ndHere, !detailShown { wantFocus = "nd:box"; ndAgain() } else {
+            if framed { host?.unframe() }
+            if page != nil || scope != nil || talkShown { show(project: nil) }
+            ndOpenBox()
+        }
     }
 
     func ndSend(_ key: String, _ run: @escaping () -> Void) -> RButton {
@@ -217,7 +231,7 @@ extension DeskView {
         b.titleColor = on ? nil : "tx3"
     }
 
-    private func ndChip(_ s: String, on: Bool, icon: String? = nil, key: String, _ run: @escaping () -> Void) -> DeskPress {
+    func ndChip(_ s: String, on: Bool, icon: String? = nil, key: String, _ run: @escaping () -> Void) -> DeskPress {
         let p = ndOpens(hstack([ND.fix(ND.strong(s)), icon.map { Icon($0, "tx", size: 12) }], spacing: 8), key: key, fill: on ? "nd-chip" : "card2", ring: on ? "work" : nil, radius: 16,
                         insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12), hover: on ? "nd-chip" : "nd-tile", a11y: s, run)
         p.ringWidth = 1.5
@@ -227,7 +241,7 @@ extension DeskView {
         p.setContentHuggingPriority(.required, for: .horizontal)
         return p
     }
-    private func ndQuiet(_ s: String, icon: String?, on: Bool = false, key: String, _ run: @escaping () -> Void) -> DeskPress {
+    func ndQuiet(_ s: String, icon: String?, on: Bool = false, key: String, _ run: @escaping () -> Void) -> DeskPress {
         let p = ndOpens(hstack([icon.map { Icon($0, "tx2", size: 13) }, ND.fix(ND.strong(s, on ? "tx" : "tx2"))], spacing: 4), key: key, fill: on ? "nd-chip" : nil, ring: on ? "work" : nil, radius: 16,
                         insets: NSEdgeInsets(top: 0, left: on ? 12 : 4, bottom: 0, right: on ? 12 : 4), hover: on ? "nd-chip" : "card2", a11y: s, run)
         p.ringWidth = 1.5
@@ -251,9 +265,13 @@ extension DeskView {
         let moving = DeskView.plans(st, ws), busyS = ds.filter { $0.group == "moving" && !$0.inWork }
         let merged = DeskView.mergeDriven(moving, busyS)
         var out: [NSView] = []
+        for r in ndTalkWorking(st) {
+            let id = r["id"] as? String ?? ""
+            out.append(part("nd:talk:\(id)", DeskView.sigOf([r, calm]) + partCtx([id], sel: false)) { ndTalkCardRow(r, calm: calm) })
+        }
         func work(_ w: HubWork, _ also: [HubWork]?, _ say: String? = nil) {
             let x = workChatKey(st, w).flatMap { anySession(st, $0) }
-            out.append(part("nd:work:\(w.id)", DeskView.sigOf([w.raw, x?.raw ?? NSNull(), (also ?? []).map(\.raw), calm, say ?? ""]) + partCtx([w.id, x?.key ?? ""], sel: false)) { ndWorkCard(st, w, x, also: also, calm: calm, say: say) })
+            out.append(part("nd:work:\(w.id)", DeskView.sigOf([w.raw, x?.raw ?? NSNull(), (also ?? []).map(\.raw), calm, say ?? "", ndTalkOf(st, work: w.id)?["title"] ?? ""]) + partCtx([w.id, x?.key ?? ""], sel: false)) { ndWorkCard(st, w, x, also: also, calm: calm, say: say) })
         }
         for k in DeskView.workingOrder(merged.rows, busyS) {
             if let w = merged.rows.first(where: { "work:\($0.id)" == k }) { work(w, merged.also[k]) }
@@ -309,7 +327,7 @@ extension DeskView {
         }
         if let x { extra += ndExtras(x) }
         if let l = alsoLines(also, inset: 0) { extra.append(l) }
-        return ndCard(key: "work:\(w.id)", title: w.title, project: w.projectName, agent: agent, branch: branch, steps: total > 1 ? (total, max(1, cur)) : nil, calm: calm, line: line, did: did, at: at, extra: extra,
+        return ndCard(key: "work:\(w.id)", title: ndTalkOf(st, work: w.id)?["title"] as? String ?? w.title, project: w.projectName, agent: agent, branch: branch, steps: total > 1 ? (total, max(1, cur)) : nil, calm: calm, line: line, did: did, at: at, extra: extra,
                       bg: x.flatMap { x in x.nowBg.map { bgLine($0, x) } }, machine: x?.machine, kind: x?.machineKind, away: x?.away) { [weak self] in self?.ndOpen(work: w) }
     }
 
@@ -341,14 +359,14 @@ extension DeskView {
 
     /// The small line under a title: its project, its agent, its branch.
     func ndMeta(_ project: String, agent: String?, branch: String?, machine: String? = nil, kind: String? = nil, away: DeskAway? = nil) -> NSView {
-        let mark: NSView? = ["claude", "codex"].contains(agent ?? "") ? Icon("agent-\(agent!)", "tx", size: 12) : nil
+        let mark: NSView? = NDFirst.order.contains(agent ?? "") ? Icon("agent-\(agent!)", "tx", size: 12) : nil
         let name = ND.agentName(agent).map { ND.fix(ND.small($0)) }
         let b = branch.map { hstack([Icon("branch", "tx2", size: 12), yields(ND.mono($0), fill: false)], spacing: 4) }
         return hstack([ND.fix(ND.small(project)), name.map { hstack([mark, $0], spacing: 4) }, b, machine.map { DK.machineTag($0, kind: kind, away: away) }, spring()], spacing: 8)
     }
 
     /// A task at work (A8): its name, where it is, its steps, the step it is at, the last thing it did.
-    private func ndCard(key: String, title: String, project: String, agent: String?, branch: String?, steps: (n: Int, at: Int)?, calm: Bool, line: String, did: String?, at: String?, extra: [NSView?],
+    func ndCard(key: String, title: String, project: String, agent: String?, branch: String?, steps: (n: Int, at: Int)?, calm: Bool, line: String, did: String?, at: String?, extra: [NSView?],
                         bg: NSView? = nil, machine: String? = nil, kind: String? = nil, away: DeskAway? = nil, _ run: @escaping () -> Void) -> NSView {
         let head = vstack([hstack([yields(ND.strong(title)), Icon("chevron", "tx3", size: 12)], spacing: 8), ndMeta(project, agent: agent, branch: branch, machine: machine, kind: kind, away: away)], spacing: 4)
         let ago = at.flatMap { When.date($0) }.map { _ in NDAgo(at!) }
@@ -396,11 +414,12 @@ extension DeskView {
         let has = { [weak self] () -> Bool in self?.fields[key].map { !$0.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || $0.sendEmpty?() == true } ?? false }
         ndLight(send, !isBusy && has())
         if let f = fields[key] {
+            ndQuietPh(f, x.away.map { t("desk.awayBox", ["machine": $0.machine]) } ?? t("nd.sayNext"))
             let was = f.onChange
             f.onChange = { [weak self, weak send] v in was?(v); if let send { self?.ndLight(send, !isBusy && has()) } }
         }
         var foot: [NSView?] = [ND.small(isBusy ? t("desk.sending") : x.group == "moving" ? t("nd.readsNext") : [ND.agentName(s?.assistant), x.modelName].compactMap { $0 }.joined(separator: ", ")), spring()]
-        if x.group != "moving", !isBusy, ["claude", "codex"].contains(s?.assistant ?? "") { foot.insert(Icon("agent-\(s!.assistant!)", "tx", size: 16), at: 0) }
+        if x.group != "moving", !isBusy, NDFirst.order.contains(s?.assistant ?? "") { foot.insert(Icon("agent-\(s!.assistant!)", "tx", size: 16), at: 0) }
         if x.group == "moving", x.canStop, x.away == nil {
             let stop = RButton(t("desk.stopNow"), .normal) { [weak self] in self?.stopSession(x) }.sizedText(14)
             stop.toolTip = t("desk.stopNowTip")

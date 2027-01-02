@@ -700,6 +700,20 @@ The new Desk (the Mac, docs/NAVIGATION.md; `apps/macos/Sources/RavenryMac/NewDes
   something works.
 - Projects as folders with their tasks; one line each, Waiting or Working, when a lot goes on; icons alone under 1240
   points.
+- The box: the project as a button (More searches the others), pictures and files, the agent and model as one label,
+  More options with a new project's name, folder, label and rules; what is typed is kept. Send opens the conversation
+  (DESK-045): what the agent reads as it reads it, its answer, the plan with Start, each step changed or moved by
+  hand, what was decided and what is still open at the right.
+- One question in one place: an open conversation's question stands where its reply box was, every other a line at the
+  right; the words in the reply box come back with it.
+- A choice says what it means on a line under it when the agent gave one (`ravenry ask --about A="..."`, Claude Code's
+  own question descriptions).
+- The first launch: agents with Ready, Not signed in or Not on this Mac, projects from the history, the phone, one
+  button.
+
+`node apps/macos/scripts/deskpass.mjs` (by hand, a real Claude Code on the person's account) goes through a question,
+a plan, Start, a question on its card, Accept, and Continue on a conversation had in a copy outside the project's
+folder.
 
 | ID | Behaviour | Logic | Acceptance | macOS | Electron | Android | iOS | Phone web |
 |---|---|---|---|---|---|---|---|---|

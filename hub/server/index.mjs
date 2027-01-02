@@ -6525,12 +6525,16 @@ function talkMoveWork(wk, projectWanted) {
 // project already (`code: 'project'`, with that project); a folder there with files in it (`code: 'exists'`, its slug;
 // an empty one is used, as New project uses it). `listAs`: the name it is listed under, when not the name typed (none
 // of its callers now: Talk lists the name typed too, since 2026-12-13).
-async function makeQuietProject({ name, goal, parentFolder = null, listAs = null }) {
+async function makeQuietProject({ name, goal, parentFolder = null, listAs = null, label = null, rules: wanted = [] }) {
   const { typed, root, elsewhere, err } = checkQuietProject({ name, parentFolder });
-  const r = await create.createProject({ name: typed, listAs: listAs || undefined, goal, stage: 'Start', parentFolder: elsewhere ? root : undefined }, { cfg: cfg(), settings: (reg && reg.settings) || {}, reserve: () => () => {}, open: false });
+  const r = await create.createProject({ name: typed, listAs: listAs || undefined, goal, kindText: label || undefined, stage: 'Start', parentFolder: elsewhere ? root : undefined }, { cfg: cfg(), settings: (reg && reg.settings) || {}, reserve: () => () => {}, open: false });
   if (r.reg) afterRegistry(r.reg);
   if (!r.ok) throw err(r.status || 500, r.error || 'The project was not made.', r.code ? { code: r.code } : {});
   const p = (r.reg && r.reg.projects || []).find((x) => x.id === r.id);
+  // What its agents should always or never do, as the Rules page writes one: a line each in its CLAUDE.md.
+  for (const text of wanted) {
+    try { deskpages.addRule({ text, file: path.join(r.folderAbs, 'CLAUDE.md'), tag: typed, cfg: cfg() }); } catch (e) { console.error(`project: a rule of ${r.id} was not written:`, e.message); }
+  }
   return { id: r.id, name: (p && p.name) || listAs || typed, folder: r.folder, folderAbs: r.folderAbs, brief: r.brief };
 }
 // Those refusals, nothing made: a conversation says them when a new project is chosen, long before its Start makes it.

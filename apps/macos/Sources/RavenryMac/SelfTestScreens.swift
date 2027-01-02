@@ -86,6 +86,7 @@ extension SelfTestBoard {
         case "offset": screenOffset()
         case "desk": screenDesk()
         case "newdesk": screenNewDesk()
+        case "newdesklive": screenNewDeskLive()
         case "deskaccept": screenDeskAccept()
         case "home": screenHome()
         case "nowline": screenNowLine()

@@ -5,7 +5,7 @@
 import AppKit
 
 /// A task under its project: something live, or a past conversation.
-private struct NDTask { let key: String, title: String, at: String?, state: String, branch: String?; let run: () -> Void }
+private struct NDTask { let key: String, title: String, at: String?, state: String, branch: String?; var words: String? = nil; let run: () -> Void }
 
 extension DeskView {
     private func ndPageRow(_ key: String, _ name: String, icon: String, count: NSTextField?, a11y: String, _ run: @escaping () -> Void) -> DeskPress {
@@ -37,7 +37,13 @@ extension DeskView {
     /// A project's tasks: what is live first, then its past conversations, the last to move first.
     private func ndTasks(_ st: HubState, _ pid: String, _ ws: [HubWork], _ ds: [HubDeskSession]) -> [NDTask] {
         var out: [NDTask] = [], used: Set<String> = []
-        for w in ws where w.project == pid && w.state != "accepted" {
+        for r in ndTalkRows(st) where talkPid(r) == pid {
+            let id = r["id"] as? String ?? "", s = ndTalkTask(r)
+            if let w = r["work"] as? String { used.insert("work:\(w)"); for x in st.work(w)?.sessions ?? [] { if let i = x["sessionId"] as? String { used.insert(i) } } }
+            if let sf = r["surfaceId"] as? String { used.insert("\(pid)/\(sf)"); if let i = st.find("\(pid)/\(sf)")?.session.sessionId { used.insert(i) } }
+            out.append(NDTask(key: "task:talk:\(id)", title: r["title"] as? String ?? "", at: r["at"] as? String, state: s.state, branch: (r["branch"] as? String).flatMap { $0.isEmpty ? nil : $0 }, words: s.words) { [weak self] in self?.ndOpenTalk(id) })
+        }
+        for w in ws where w.project == pid && w.state != "accepted" && !used.contains("work:\(w.id)") {
             let k = workChatKey(st, w)
             let waits = nd.shown.contains { $0.ids.contains(w.id) || $0.chat.map { $0 == k } == true }
             let works = ["moving", "checking", "back"].contains(w.state) && w.working
@@ -73,6 +79,7 @@ extension DeskView {
             var v: [NSView] = [ndPageRow("desk", t("nav.desk"), icon: "nav-desk", count: count, a11y: n == 0 ? t("nav.desk") : t("nd.deskA11y", ["n": "\(n)"])) { [weak self] in
                 guard let self else { return }
                 self.nd.pastShown = nil; self.nd.boxOpen = false
+                self.nd.talks.open = nil; self.nd.talks.one = nil; self.nd.talks.card = nil
                 self.show(project: nil)
             }]
             for (key, icon, row) in pinned { v.append(ndPageRow("page:\(key)", row?.label ?? t("nav.\(key)"), icon: icon, count: nil, a11y: row?.label ?? t("nav.\(key)")) { [weak self] in self?.showPage(key) }) }
@@ -92,8 +99,9 @@ extension DeskView {
         }
         out.append(part("side:head", "") { hstack([ND.small(t("nd.projects")), spring()], spacing: 0, insets: NSEdgeInsets(top: 1, left: 8, bottom: 2, right: 8)) })
         // Who waits, who works, by project; busy, a line each; else their tasks under them.
-        let works = Set(DeskView.plans(st, ws).map(\.project) + ds.filter { $0.group == "moving" }.map(\.project))
-        let busyNow = n + DeskView.plans(st, ws).count + ds.filter { $0.group == "moving" && !$0.inWork }.count >= 3
+        let talks = ndTalkWorking(st)
+        let works = Set(DeskView.plans(st, ws).map(\.project) + ds.filter { $0.group == "moving" }.map(\.project) + talks.map { talkPid($0) })
+        let busyNow = n + DeskView.plans(st, ws).count + ds.filter { $0.group == "moving" && !$0.inWork }.count + talks.count >= 3
         var first: [String] = []
         for w in nd.shown where !w.pid.isEmpty && !first.contains(w.pid) { first.append(w.pid) }
         let waiting = Set(first)
@@ -113,10 +121,12 @@ extension DeskView {
         for p in all.prefix(most) {
             let tasks = ndTasks(st, p.id, ws, ds)
             let open = nd.folders[p.id] ?? (!busyNow && !nd.moreProjects || (nd.moreProjects && !busyNow && all.firstIndex { $0.id == p.id } ?? 9 < 4))
-            let words = waiting.contains(p.id) ? t("nd.isWaiting") : works.contains(p.id) ? t("nd.isWorking") : isNew(p) ? t("nd.isNew")
+            // Its tasks listed under it say who waits and who works; on one line, the folder does.
+            let shut = busyNow || !open || tasks.isEmpty
+            let words = shut && waiting.contains(p.id) ? t("nd.isWaiting") : shut && works.contains(p.id) ? t("nd.isWorking") : isNew(p) ? t("nd.isNew")
                 : !busyNow && !tasks.isEmpty ? t(tasks.count == 1 ? "nd.oneTask" : "nd.nTasks", ["n": "\(tasks.count)"]) : ND.ago(ndProjectAt(st, p.id))
-            let few = nd.folders[p.id] == true ? Array(tasks.prefix(8)) : Array(tasks.prefix(2))
-            let sig = DeskView.sigOf([p.name, words, open, sideKey, p.machine ?? "", few.map { [$0.key, $0.title, ND.ago($0.at), $0.state, $0.branch ?? ""] }, tasks.count])
+            let few = nd.folders[p.id] == true ? Array(tasks.prefix(8)) : Array(tasks.prefix(min(4, 2 + tasks.filter { $0.key.hasPrefix("task:talk:") && !$0.state.isEmpty }.count)))
+            let sig = DeskView.sigOf([p.name, words, open, sideKey, p.machine ?? "", few.map { [$0.key, $0.title, ND.ago($0.at), $0.state, $0.branch ?? "", $0.words ?? ""] }, tasks.count])
             out.append(part("side:project:\(p.id)", sig) { ndFolderRow(st, p, words, tasks: open ? few : [], open: open, by: nd.folders[p.id] == true, more: tasks.count - few.count) })
         }
         if all.isEmpty { out.append(part("side:none", "") { hstack([ND.small(t("nd.noProjects")), spring()], spacing: 0, insets: NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)) }) }
@@ -132,7 +142,7 @@ extension DeskView {
             })
         }
         out.append(part("side:newProject", "") {
-            let r = ndLine([Icon("plus", "tx2", size: 13), yields(ND.text(t("nd.newProject"), "tx2"))], key: "newProject", height: 32, fill: nil, radius: 8, side: 8, spacing: 12, a11y: t("nd.newProject")) { [weak self] in self?.host?.newProject() }
+            let r = ndLine([Icon("plus", "tx2", size: 13), yields(ND.text(t("nd.newProject"), "tx2"))], key: "newProject", height: 32, fill: nil, radius: 8, side: 8, spacing: 12, a11y: t("nd.newProject")) { [weak self] in self?.ndNewProject() }
             r.ring = nil; r.hoverFill = "sel"
             return vstack([ND.space(8), r], spacing: 0)
         })
@@ -149,8 +159,8 @@ extension DeskView {
         if let m = p.machine { r.toolTip = t("start.onMachine", ["machine": m]) }
         var col: [NSView?] = [ND.space(8), r]
         for k in tasks {
-            let state = k.state == "waits" ? t("nd.isWaiting") : k.state == "works" ? t("nd.isWorking") : k.state == "open" ? t("nd.isOpen") : k.state == "ready" ? t("nd.readyToStart") : ND.ago(k.at)
-            let dot = DK.dot(k.state == "open" || k.state == "works" ? "work" : "nd-dot", 8)
+            let state = k.words.map { $0.isEmpty ? ND.ago(k.at) : $0 } ?? (k.state == "waits" ? t("nd.isWaiting") : k.state == "works" ? t("nd.isWorking") : k.state == "open" ? t("nd.isOpen") : k.state == "ready" ? t("nd.readyToStart") : ND.ago(k.at))
+            let dot = DK.dot(k.state == "works" || (k.state == "open" && k.words == nil) ? "work" : "nd-dot", 8)
             let b = k.branch.map { hstack([Icon("branch", "tx2", size: 12), yields(ND.mono($0), fill: false)], spacing: 4) }
             let txt = vstack([yields(ND.text(k.title), fill: false), hstack([ND.fix(ND.small(state)), b, spring()], spacing: 8)], spacing: 0)
             let side = vstack([ND.space(6), dot], spacing: 0)
@@ -185,7 +195,7 @@ extension DeskView {
         let m = NSMenu()
         for p in ndBoxProjects(st) { m.addItem(MenuAction.item(p.name) { [weak self] in self?.show(project: p.id) }) }
         if !st.projects.isEmpty { m.addItem(.separator()) }
-        m.addItem(MenuAction.item(t("nd.newProject")) { [weak self] in self?.host?.newProject() })
+        m.addItem(MenuAction.item(t("nd.newProject")) { [weak self] in self?.ndNewProject() })
         m.popUp(positioning: nil, at: NSPoint(x: from.bounds.width + 4, y: 0), in: from)
     }
 
@@ -235,7 +245,7 @@ extension DeskView {
     }
 
     /// What the top bar and the foot had that the new Desk shows nowhere: usage, the checker, what happened, the phone,
-    /// Talk, a task with its plan written by hand, then the foot's own.
+    /// a task with its plan written by hand, then the foot's own.
     func ndFootMenu(_ st: HubState) -> NSMenu {
         let m = NSMenu()
         if st.raw["usage"] is [String: Any] {
@@ -250,7 +260,6 @@ extension DeskView {
         m.addItem(MenuAction.item(k > 0 ? t("nd.updatesN", ["n": "\(k)"]) : t("nd.updates")) { [weak self] in self?.showActivity() })
         m.addItem(MenuAction.item(t("nd.phone")) { [weak self] in self?.log.append("foot phone"); self?.host?.phone() })
         m.addItem(.separator())
-        m.addItem(MenuAction.item(t("nav.talk")) { [weak self] in self?.showTalk() })
         m.addItem(MenuAction.item(t("nd.newTask")) { [weak self] in self?.host?.newWork(nil) })
         m.addItem(.separator())
         for i in footMenu().items { let c = i; c.menu?.removeItem(c); m.addItem(c) }

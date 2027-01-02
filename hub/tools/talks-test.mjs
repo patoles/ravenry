@@ -276,11 +276,13 @@ for (const k of ['codex', 'opencode', 'antigravity']) {
 }
 
 // ------------------------------------------------------------ a new project
-const np = await post('new', { text: `Make a packing list I can share. ${BLOCK({ plan: { ...PLAN, title: 'A packing list' } })}`, newProject: {}, agent: 'claude' });
+const np = await post('new', { text: `Make a packing list I can share. ${BLOCK({ plan: { ...PLAN, title: 'A packing list' } })}`, newProject: { label: 'App', rules: 'Ask before you add a package.\n\nNever send anything by mail.' }, agent: 'claude' });
 const p1 = await answered(np.body.talk.id);
 check('in a new project: named from the sentence, its folder said, nothing made', p1 && p1.newProject.name === 'Packing list' && /packing-list$/.test(p1.newProject.folder) && p1.state === 'plan' && !fs.existsSync(path.join(PARENT, 'packing-list')) && !p1.can.needsProject, JSON.stringify(p1 && p1.newProject));
 const ps = await post('start', { id: p1.id, rev: 1 });
 check('its folder is made at Start, and the work starts there', ps.status === 200 && ps.body.talk.project.name === 'Packing list' && ps.body.talk.newProject === null && fs.existsSync(path.join(PARENT, 'packing-list')), JSON.stringify(ps.body));
+const npRules = (() => { try { return fs.readFileSync(path.join(PARENT, 'packing-list', 'CLAUDE.md'), 'utf8'); } catch { return ''; } })();
+check('what its agents should always or never do is written in it, a line each', /^- .*Ask before you add a package\./m.test(npRules) && /^- .*Never send anything by mail\./m.test(npRules), npRules);
 const taken = await post('new', { text: 'Another', newProject: { name: 'Packing list' } });
 check('a name already taken is refused in words, nothing made', taken.status === 409 && taken.body.code === 'project', JSON.stringify(taken.body));
 const none = await post('new', { text: `A plan with no place. ${BLOCK({ plan: PLAN })}` });

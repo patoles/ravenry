@@ -336,7 +336,9 @@ final class Icon: NSImageView {
     private func reload() {
         var dark = true
         effectiveAppearance.performAsCurrentDrawingAppearance { dark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
-        image = SharedIcons.image(name, color: tint, size: side, dark: dark)
+        // "check" is the white tick of a filled box: in a colour of its own it is the tick that takes one (white on white
+        // in the light theme before).
+        image = SharedIcons.image(name == "check" && !tint.isEmpty ? "tick-c" : name, color: tint, size: side, dark: dark)
     }
     override func viewDidChangeEffectiveAppearance() { reload() }
     /// A button's icon (Close's x) leaves the press to its button: an image

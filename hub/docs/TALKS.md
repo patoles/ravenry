@@ -77,7 +77,7 @@ it). Errors are written to be shown as they are.
   accept (`POST /api/works/accept { "id": work }`), or a plain reply.
 - `work` is the id in `state.works`, whose entry has `talk`: the
   conversation's id. Draw the two as one.
-- `newProject`: `{ "name", "folder" }` while the project is not made yet
+- `newProject`: `{ "name", "folder", "label"?, "rules"? }` while the project is not made yet
   (`folder` as people say it, "~/Projects/packing-list").
 - `rev` grows at each change of the conversation. The stream also sends
   `event: talks` with `{ "id", "rev" }` (and `"deleted": true`): an open
@@ -162,7 +162,7 @@ fields, and
 
 | POST | Body | What it does |
 |---|---|---|
-| `/api/talks/new` | `{ "text", "project"?, "newProject"?, "agent"?, "model"?, "pictures"? }` | Makes a conversation and sends its first message. `project` an id. `newProject` `{ "name"?, "parentFolder"? }`: nothing is made on disk before Start; with no name, one from the text. With neither: no project. `pictures`: paths on this Mac, as Talk takes them, 6 at most. |
+| `/api/talks/new` | `{ "text", "project"?, "newProject"?, "agent"?, "model"?, "pictures"? }` | Makes a conversation and sends its first message. `project` an id. `newProject` `{ "name"?, "parentFolder"?, "label"?, "rules"? }`: nothing is made on disk before Start; with no name, one from the text. `label` (App, Website, or a word of their own) only sorts the project; `rules`, a line each (20 at most), is what its agents should always or never do: said to the agent, and written in the new project's CLAUDE.md at Start. With neither: no project. `pictures`: paths on this Mac, as Talk takes them, 6 at most. |
 | `/api/talks/say` | `{ "id", "text", "pictures"? }` | The next message. Before Start: an answer, or a changed plan. During the work: goes to the agent at work, in the same turn. After it is done: a new answer, reading again, and maybe a new plan. |
 | `/api/talks/stop` | `{ "id" }` | Stops the answer coming, or the turn of the work. |
 | `/api/talks/agent` | `{ "id", "agent", "model"? }` | Who answers from the next message on. 409 while it answers or works. |

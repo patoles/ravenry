@@ -313,6 +313,7 @@ final class Board: NSObject {
         hub.onDecision = { [weak self] j in self?.onDecision(j) }
         // A chat open on the Desk whose session wrote: what is new read at once (DeskChat.pull).
         hub.onChat = { [weak self] j in if let k = j["key"] as? String { self?.desk.chatWrote(k) } }
+        hub.onTalks = { [weak self] j in self?.desk.ndTalkMoved(j) }
         decTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.readDecisions() }
         readDecisions()
         plan.openPlan = { [weak self] pid in self?.openPlan(pid, title: nil) }

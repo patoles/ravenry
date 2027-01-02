@@ -39,6 +39,7 @@ extension DeskView {
     /// The page's name in the top bar, and the grey words after it ("a project").
     func topTitle(_ st: HubState) -> (String, String?) {
         if framed { return (scope.flatMap { st.project($0)?.name } ?? t("nav.desk"), framedWhat) }
+        if nd.first != nil { return (t("nd.firstName"), nil) }
         if talkShown { return (t("nav.talk"), nil) }
         if let p = page {
             if p == "pages" { return (t("nav.pages"), nil) }
@@ -347,7 +348,7 @@ extension DeskView {
         m.addItem(MenuAction.item(t("pp.newWorkIn", ["name": current?.project(pid)?.name ?? pid])) { [weak self] in self?.host?.newWork(pid) })
         m.addItem(.separator())
         m.addItem(MenuAction.item(t("sess.manage")) { [weak self] in self?.host?.boardPage("sessions") })
-        m.addItem(MenuAction.item(t("side.newProjectDots")) { [weak self] in self?.host?.newProject() })
+        m.addItem(MenuAction.item(t("side.newProjectDots")) { [weak self] in if DeskView.newDesk { self?.ndNewProject() } else { self?.host?.newProject() } })
         return m
     }
 

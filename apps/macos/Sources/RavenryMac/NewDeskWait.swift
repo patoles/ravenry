@@ -93,6 +93,7 @@ extension DeskView {
     /// Its question is at the end of the conversation open in the middle: shown there and nowhere else.
     func ndInChat(_ w: NDWait) -> Bool {
         guard detailShown else { return false }
+        if ndTalkOwns(w) { return true }
         if let c = selectedCall, w.key == "call:\(c)" || w.key == c { return true }
         if w.key == selected.map({ "work:\($0)" }) { return true }
         guard let k = selectedSession, panelTab == .chat, w.chat == k else { return false }
@@ -103,6 +104,7 @@ extension DeskView {
     func ndAsksHere(_ st: HubState) -> String? {
         guard ndHere, detailShown else { return nil }
         if let c = selectedCall { return c }
+        if selected == nil, selectedSession == nil, let id = nd.talks.open, let r = ndTalkRow(st, id) { return ndTalkWait(r, ndWaits(st, shown(st, nil), DeskView.openCalls(st), st.deskSessions)) != nil ? "talk:\(id)" : nil }
         guard selected == nil, panelTab == .chat, let k = selectedSession, let x = anySession(st, k) else { return nil }
         if x.group == "calls" { return k }
         if DeskView.openCalls(st).contains(where: { $0["projectId"] as? String == x.project && $0["surfaceId"] as? String == x.surfaceId }) { return k }
@@ -151,8 +153,11 @@ extension DeskView {
         }
         for v in said { out.append(v); out.append(ND.space(gap)) }
         if here.isEmpty {
-            out.append(part("nd:waitNone", "\(waits.isEmpty)") {
+            // With a plan in the conversation, its phone is for later: the line alone (A3d).
+            let quiet = nd.talks.open != nil && nd.talks.one?["plan"] is [String: Any]
+            out.append(part("nd:waitNone", "\(waits.isEmpty)|\(quiet)") {
                 if !waits.isEmpty { return ndEmpty(t("nd.nothingElse"), "") }
+                if quiet { return ndEmpty(t("nd.nothingYet"), t("nd.waitEmptyShort")) }
                 let phone = ndLink(t("nd.connectPhone"), key: "nd:phone") { [weak self] in self?.log.append("nd phone"); self?.host?.phone() }
                 return ndEmpty(t("nd.nothingYet"), t("nd.waitEmpty"), under: hstack([Icon("phone", "link", size: 16), phone, spring()], spacing: 8))
             })
@@ -169,13 +174,22 @@ extension DeskView {
             }
         }
         // A plan written, not started: the person's whenever they like.
-        let plans = ws.filter { DeskView.unstarted($0) && $0.id != selected }.sorted { (When.date($0.startedAt ?? $0.raw["createdAt"] as? String) ?? .distantPast) < (When.date($1.startedAt ?? $1.raw["createdAt"] as? String) ?? .distantPast) }
-        if !plans.isEmpty {
+        let talks = ndTalkPlans(st)
+        let plans = ws.filter { DeskView.unstarted($0) && $0.id != selected && ndTalkOf(st, work: $0.id) == nil }.sorted { (When.date($0.startedAt ?? $0.raw["createdAt"] as? String) ?? .distantPast) < (When.date($1.startedAt ?? $1.raw["createdAt"] as? String) ?? .distantPast) }
+        if !plans.isEmpty || !talks.isEmpty {
             out.append(ND.space(ndRail ? 12 : 16))
             out.append(part("nd:readyHead", "") { hstack([ND.text(t("nd.readyToStart"), "tx2"), spring()], spacing: 0) })
             out.append(ND.space(8))
-            for (i, w) in plans.enumerated() {
+            for (i, r) in talks.enumerated() {
+                let id = r["id"] as? String ?? "", name = DeskView.ndTalkProject(r), at = r["since"] as? String
                 if i > 0 { out.append(ND.space(gap)) }
+                out.append(part("nd:planTalk:\(id)", DeskView.sigOf([name, r["title"] ?? "", ND.waited(at)]) + partCtx([])) {
+                    ndLine([ND.fix(ND.strong(name)), yields(ND.text(t("nd.readPlan"), "tx2")), ND.fix(ND.small(ND.waited(at))), Icon("chevron", "tx3", size: 12)], key: "plan:\(id)", height: ndRail ? 36 : 40, fill: "sheet",
+                           a11y: [name, t("nd.readPlan"), r["title"] as? String ?? ""].joined(separator: ", ")) { [weak self] in self?.ndOpenTalk(id) }
+                })
+            }
+            for (i, w) in plans.enumerated() {
+                if i > 0 || !talks.isEmpty { out.append(ND.space(gap)) }
                 let at = w.startedAt ?? w.raw["createdAt"] as? String
                 out.append(part("nd:plan:\(w.id)", DeskView.sigOf([w.projectName, w.title, ND.waited(at)]) + partCtx([])) {
                     ndLine([ND.fix(ND.strong(w.projectName)), yields(ND.text(t("nd.readPlan"), "tx2")), ND.fix(ND.small(ND.waited(at))), Icon("chevron", "tx3", size: 12)], key: "work:\(w.id)", height: ndRail ? 36 : 40, fill: "sheet",
@@ -183,8 +197,11 @@ extension DeskView {
                 })
             }
         }
-        // A quiet day: what is done stands here; busy, folded in the middle (ndMain).
-        if !ndWorks(st, ws, ds) {
+        // The open conversation's own: what was decided in it, what is still open.
+        let side = ndTalkSide(gap)
+        out += side
+        // A quiet day: what is done stands here; busy, folded in the middle (ndMain), but for the open conversation.
+        if !ndWorks(st, ws, ds) || nd.talks.open != nil {
             out.append(ND.space(24))
             out.append(part("nd:doneHead", "") { ndHead(t("nd.done"), nil) })
             out.append(ND.space(12))
@@ -260,6 +277,7 @@ extension DeskView {
 
     /// A task's conversation, else what there is to read of it: what its card opens.
     func ndOpen(work w: HubWork) {
+        if let st = current, let id = ndTalkOf(st, work: w.id)?["id"] as? String { ndOpenTalk(id); return }
         if let st = current, let k = workChatKey(st, w) { log.append("open \(w.id) on \(k)"); openChat(k) } else { select(work: w.id) }
     }
 

@@ -119,6 +119,7 @@ extension SelfTestBoard {
         d.nd.order = []; d.nd.fresh = []; d.nd.boxOpen = false; d.nd.boxProject = nil; d.nd.boxNone = false; d.nd.pastOpen = false; d.nd.pastAll = false; d.nd.doneOpen = false; d.nd.folders = [:]; d.nd.moreProjects = false
         for k in Notices.shared.answered.keys { Notices.shared.unanswer(k) }
         d.nd.errors = [:]; d.nd.going = nil; d.nd.past = keep
+        d.nd.talks.clear(); d.nd.talks.errors = [:]; d.nd.talks.who = nil
     }
     private func shots(_ name: String, _ sizes: [(CGFloat, CGFloat)] = [(1440, 900), (1100, 720)]) {
         for (w, h) in sizes { for dark in [true, false] {
@@ -199,14 +200,89 @@ extension SelfTestBoard {
         size(1440, 900)
         d.ndFetchPast(now: true)
         check("nd_past_read", wait(5) { d.nd.past.rows.count == 12 }, "\(d.nd.past.rows.count) \(d.nd.past.error ?? "")")
+        ndFirst()
         ndBusy()
         ndAsked()
         ndCarried()
         ndQuiet()
         ndPast()
+        ndTalks()
         d.pinned = nil
         fresh()
         d.ndAgain(); settle(0.5)
+    }
+
+    /// A1: the first launch, over the Desk while there is no project.
+    private func ndFirst() {
+        let hub = board.hub
+        let day = { (n: Double) in NDWorld.iso(n * NDWorld.d) }
+        let row = { (name: String, slug: String, n: Int, ago: Double, who: [String], copies: Int) -> [String: Any] in
+            ["name": name, "path": "/made-up/code/\(slug)", "short": "~/code/\(slug)", "projectId": NSNull(), "conversations": n, "allConversations": max(1, n), "lastAt": day(ago), "recent": n > 0, "assistants": who, "copies": copies]
+        }
+        let found = [row("Garden planner", "garden-planner", 5, 0.001, ["claude", "codex"], 1), row("Recipe box", "recipe-box", 3, 1, ["claude"], 1), row("Photo sorter", "photo-sorter", 2, 3, ["codex"], 0), row("Band website", "band-website", 2, 6, ["claude"], 0),
+                     row("Tax notes", "tax-notes", 0, 62, ["claude"], 0), row("Chess clock", "chess-clock", 0, 152, ["codex"], 0), row("Old portfolio", "old-portfolio", 0, 242, ["claude", "codex"], 0)]
+        let agent = { (k: String, n: String, f: Bool, s: Bool) -> [String: Any] in ["kind": k, "name": n, "found": f, "signedIn": s] }
+        let start: [String: Any] = ["ok": true, "folders": [], "assistants": [agent("claude", "Claude Code", true, true), agent("codex", "Codex", true, true), agent("antigravity", "Antigravity CLI", true, false), agent("opencode", "OpenCode", false, false)]]
+        let skills = "/api/setup/skills?ravenryd=\(AppInstall.shared.hookRavenryd.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")"
+        var svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 21 21\"><path fill=\"#111\" d=\""
+        for y in 0..<21 { for x in 0..<21 {
+            let eye = { (a: Int, b: Int) -> Bool? in let i = x - a, j = y - b; guard (0...6).contains(i), (0...6).contains(j) else { return nil }; return i == 0 || i == 6 || j == 0 || j == 6 || ((2...4).contains(i) && (2...4).contains(j)) }
+            if eye(0, 0) ?? eye(14, 0) ?? eye(0, 14) ?? ((x * 7 + y * 11 + x * y) % 3 == 0) { svg += "M\(x) \(y)h1v1h-1z" }
+        } }
+        svg += "\"/></svg>"
+        hub.testAnswers["/api/onboarding"] = ["ok": true, "hints": [:] as [String: Any], "learn": [:] as [String: Any], "setup": [:] as [String: Any]]
+        hub.testAnswers["/api/setup/start"] = start
+        hub.testAnswers["/api/setup/projects"] = ["ok": true, "projects": found]
+        hub.testAnswers["/api/phone"] = ["ok": true, "access": true, "devices": [], "app": ["svg": svg, "hosts": ["made-up"], "code": "AB12 CD34"]]
+        hub.testAnswers[skills] = ["ok": true, "skills": [["kind": "claude", "hooks": "off", "installed": false], ["kind": "codex", "hooks": "on", "installed": false]]]
+        for p in ["/api/project/new", "/api/setup/hooks", "/api/setup/skills", "/api/onboarding", "/api/phone/access"] { hub.testPostAnswers[p] = (200, ["ok": true, "id": "x"]) }
+        // None on the board: the first launch, once, over the Desk.
+        d.nd.firstDone = false; d.nd.firstAsked = false; d.nd.first = nil
+        let empty = HubState(["generatedAt": NDWorld.iso(0), "projects": [], "checkpoints": [], "works": [], "pages": [], "desk": ["sessions": [], "projects": [], "waits": [], "plans": [:] as [String: Any]]])
+        d.pinned = empty; d.signature = ""; d.update(empty)
+        check("nd_first_shows", wait(5) { self.d.nd.first?.rows.count == 8 }, "\(d.nd.first?.rows.count ?? -1) rows")
+        guard let f = d.nd.first else { return }
+        settle(0.4)
+        check("nd_first_alone", d.nav.isHidden && d.column.isHidden && d.nd.wait.isHidden && f.frame.width == d.bounds.width, "\(f.frame)")
+        check("nd_first_agents", says("Ravenry found your agents", f) && drawn(f).filter { $0.stringValue == "Ready" }.count == 2 && says("Not signed in", f) && says("Not on this Mac", f), drawn(f).map(\.stringValue).joined(separator: " | "))
+        check("nd_first_recent_ticked", f.ticked.count == 4 && f.ticked.allSatisfy { p in found.contains { $0["path"] as? String == p && $0["recent"] as? Bool == true } }, f.ticked.sorted().joined(separator: " "))
+        check("nd_first_facts", says("Today, 5 recent conversations", f) && says("2 months ago, none recent", f) && says("and 1 more copy of it", f), "")
+        check("nd_first_one_button", f.buttons["add"]?.title == "Add 4 projects" && says("Their 12 recent conversations come with them, ready to continue.", f), f.buttons["add"]?.title ?? "none")
+        check("nd_first_says_what_it_adds", drawn(f).contains { $0.stringValue.hasPrefix("Let Claude Code and Codex ask you here.") }, "")
+        shots("A1", [(1440, 900), (1100, 720), (1920, 1200)])
+        // Low: the list scrolls, the button stays in the window.
+        size(1100, 720); settle(0.3)
+        check("nd_first_button_in_sight", frame(f.buttons["add"]).maxY <= 720 && frame(f.buttons["add"]).height > 30, "\(frame(f.buttons["add"]))")
+        size(1440, 900); settle(0.3)
+        // A tick off, one on, by a press and by Space; a folder by hand.
+        if let r = f.rows["/made-up/code/band-website"] { click(r) }
+        settle(0.2)
+        check("nd_first_untick", f.buttons["add"]?.title == "Add 3 projects" && says("Their 10 recent conversations come with them, ready to continue.", f), f.buttons["add"]?.title ?? "")
+        f.testFolder = "/made-up/Seed swap"
+        if let b = f.buttons["folder"] { push(b) }
+        settle(0.2)
+        check("nd_first_folder", f.buttons["add"]?.title == "Add 4 projects" && f.ticked.contains("/made-up/Seed swap"), f.buttons["add"]?.title ?? "")
+        // One refused: said, still ticked, nothing set up, the page stays.
+        let from = hub.sentBodies.count
+        hub.testPostAnswers["/api/project/new"] = (409, ["error": "That folder is gone."])
+        if let b = f.buttons["add"] { push(b) }
+        check("nd_first_refused", wait(5) { f.error?.contains("That folder is gone.") == true } && d.nd.first != nil && !hub.sentBodies[from...].contains { $0.path.hasPrefix("/api/setup/") }, f.error ?? "none")
+        hub.testPostAnswers["/api/project/new"] = (200, ["ok": true, "id": "x"])
+        let at = hub.sentBodies.count
+        if let b = f.buttons["add"] { push(b) }
+        check("nd_first_goes", wait(5) { self.d.nd.first == nil }, f.error ?? "")
+        let sent = hub.sentBodies[at...]
+        let made = sent.filter { $0.path == "/api/project/new" }
+        check("nd_first_adds", made.count == 4 && made.allSatisfy { $0.body["open"] as? Bool == false && $0.body["existingFolder"] is String }, "\(made.count)")
+        check("nd_first_sets_up", sent.filter { $0.path == "/api/setup/hooks" }.compactMap { $0.body["only"] as? String } == ["claude"] && sent.filter { $0.path == "/api/setup/skills" }.compactMap { $0.body["kind"] as? String } == ["claude", "codex"], sent.map(\.path).joined(separator: " "))
+        check("nd_first_once", sent.contains { $0.path == "/api/onboarding" && ($0.body["hints"] as? [String: Any])?["first-run"] as? Bool == true }, "")
+        // Marked: never again, with no project either.
+        hub.testAnswers["/api/onboarding"] = ["ok": true, "hints": ["first-run": true]]
+        d.nd.firstDone = false; d.nd.firstAsked = false
+        d.ndAgain(); settle(0.6)
+        check("nd_first_never_again", d.nd.first == nil && d.nd.firstDone && !d.column.isHidden, "")
+        for p in ["/api/onboarding", "/api/setup/start", "/api/setup/projects", "/api/phone", skills] { hub.testAnswers[p] = nil }
+        for p in ["/api/project/new", "/api/setup/hooks", "/api/setup/skills", "/api/onboarding", "/api/phone/access"] { hub.testPostAnswers[p] = nil }
     }
 
     /// A8, A8b, A8c: a lot at once.
@@ -508,10 +584,12 @@ extension SelfTestBoard {
         settle(0.3)
         check("nd_more_picks", d.nd.boxProject == "trip" && d.nd.menu == nil && d.rows["nd:chip:trip"]?.window != nil, d.nd.boxProject ?? "none")
         // Said: it goes as a conversation, with its project.
-        board.hub.testPostAnswers["/api/talk/say"] = (200, ["ok": true])
+        board.hub.testPostAnswers["/api/talks/new"] = (409, ["error": "Not now."])
         if let f = d.fields["nd:box"] as? DeskWrapField { f.stringValue = "Split the hotel"; f.onChange?("Split the hotel"); f.onSubmit?("Split the hotel") }
         settle(0.4)
-        check("nd_box_says", board.hub.sentBodies.contains { $0.path == "/api/talk/say" && $0.body["text"] as? String == "In Trip budget: Split the hotel" } && d.talkShown, "\(board.hub.sentBodies.last.map { "\($0)" } ?? "none")")
+let said = board.hub.sentBodies.last { $0.path == "/api/talks/new" }?.body
+        check("nd_box_says", said?["text"] as? String == "Split the hotel" && said?["project"] as? String == "trip" && !d.talkShown && says("Not now."), "\(said ?? [:])")
+        d.drafts["nd:box"] = nil
         d.show(project: nil)
         settle(0.3)
     }
@@ -569,5 +647,307 @@ extension SelfTestBoard {
         let np = hub.sentBodies.last { $0.path == "/api/project/new" }?.body, rs = hub.sentBodies.last { $0.path == "/api/sessions/resume" }?.body
         check("nd_adds_project_first", np?["existingFolder"] as? String == "/made-up/Studio site" && np?["open"] as? Bool == false && rs?["projectId"] as? String == "studio-site" && rs?["sessionId"] as? String == "p7", "\(np ?? [:]) \(rs ?? [:])")
         check("nd_refused_says", says("Claude Code did not start.") && d.nd.going == nil && d.buttons["nd:go:p7"]?.window != nil, "")
+    }
+
+    // MARK: the conversations (A3a to A3d, A4a, A4b, A6)
+
+    private static let talkTitle = NDWorld.garden
+    private func talkRow(_ state: String, _ says: String, ago: TimeInterval = 60, rev: Int, _ more: [String: Any] = [:]) -> [String: Any] {
+        var r: [String: Any] = ["id": "t1", "rev": rev, "title": Self.talkTitle, "project": ["id": "garden", "name": "Garden planner"], "newProject": NSNull(), "agent": ["id": "claude", "name": "Claude Code", "model": "opus", "modelName": "Opus 5.6"], "branch": NSNull(),
+                                "state": state, "since": NDWorld.iso(5), "says": says, "step": NSNull(), "did": NSNull(), "waiting": NSNull(), "work": NSNull(), "surfaceId": NSNull(), "from": NSNull(), "at": NDWorld.iso(ago), "createdAt": NDWorld.iso(300)]
+        r.merge(more) { $1 }
+        return r
+    }
+    private static let talkAnswer = "The page lists plants by name, so you have to look for the thirsty ones. Three ideas:\n\n1. **Put today first.** What needs water now sits at the top of the page.\n2. **Show the week as one list.** One line per day, with its plants.\n3. **Water with one tap.** Tick a plant without opening it.\n\nI would start with the second one. It also shows what is coming."
+    private func talkMsgs(_ n: Int) -> [[String: Any]] {
+        let a: [String: Any] = ["id": "claude", "name": "Claude Code", "modelName": "Opus 5.6"]
+        return Array([
+            ["id": "m1", "kind": "you", "text": Self.talkTitle, "at": NDWorld.iso(290), "pictures": []],
+            ["id": "m2", "kind": "reply", "text": Self.talkAnswer, "at": NDWorld.iso(240), "agent": a, "read": 6, "partial": false],
+            ["id": "m3", "kind": "you", "text": "Let's do the second one.", "at": NDWorld.iso(200), "pictures": []],
+            ["id": "m4", "kind": "reply", "text": "Here is the plan. Tell me if something should change.", "at": NDWorld.iso(190), "agent": a, "plan": 1, "partial": false],
+            ["id": "m5", "kind": "started", "at": NDWorld.iso(100), "plan": 1, "branch": "week-list", "project": ["id": "garden", "name": "Garden planner"]],
+            ["id": "m6", "kind": "reply", "text": "Each plant now has its days. I need one thing from you before I make the list.", "at": NDWorld.iso(20), "agent": a, "work": true, "partial": false],
+        ].prefix(n))
+    }
+    private func talkPlanOf(_ cur: Int, _ state: String, started: Bool) -> [String: Any] {
+        let s = ["Find which plants need water each day", "Show them as one list, day by day", "Make the list easy to read on a phone", "Try it all on a phone"]
+        return ["rev": 1, "title": "The week as one list", "steps": s.enumerated().map { i, x in ["id": "s\(i + 1)", "n": i + 1, "kind": "do", "text": x, "state": !started ? "open" : i + 1 < cur ? "done" : i + 1 == cur ? state : "open"] as [String: Any] }, "startedAt": started ? NDWorld.iso(100) : NSNull(), "removed": []]
+    }
+    private func talkWhole(_ row: [String: Any], msgs: Int, plan: [String: Any]? = nil, lines: [(TimeInterval, String, String?)]? = nil, decided: Bool = false, can: [String: Any] = [:]) -> [String: Any] {
+        var o = row
+        o["messages"] = talkMsgs(msgs)
+        o["plan"] = plan ?? NSNull()
+        o["doing"] = lines.map { l in ["since": NDWorld.iso(5), "lines": l.map { ["at": NDWorld.iso($0.0), "text": $0.1, "code": $0.2 ?? NSNull()] as [String: Any] }] as [String: Any] } ?? NSNull()
+        o["decided"] = decided ? [["id": "d1", "text": "Show the week as one list, one line per day", "edited": false, "saved": NSNull(), "at": NDWorld.iso(190)]] : []
+        o["open"] = decided ? [["id": "o1", "text": "Water a plant with one tap", "edited": false, "saved": NSNull(), "at": NDWorld.iso(190)]] : []
+        o["noted"] = []; o["others"] = []
+        o["can"] = ["say": true, "stop": row["state"] as? String == "answering", "start": row["state"] as? String == "plan", "needsProject": false, "agent": true, "move": plan == nil, "delete": true].merging(can) { $1 }
+        return o
+    }
+
+    /// The box, its options, a conversation from its first words to its question and its result.
+    private func ndTalks() {
+        let hub = board.hub, one = "/api/talks/one?id=t1"
+        func body(_ p: String) -> [String: Any] { hub.sentBodies.last { $0.path == p }?.body ?? [:] }
+        func count(_ p: String) -> Int { hub.sentBodies.filter { $0.path == p }.count }
+        func world(_ rows: [[String: Any]], _ w: NDWorld = NDWorld()) -> NDWorld { var x = w; x.raw["talks"] = ["rows": rows]; return x }
+        func show(_ row: [String: Any], _ whole: [String: Any], _ w: NDWorld = NDWorld()) { hub.testAnswers[one] = ["talk": whole]; put(world([row], w)); _ = wait(3) { (self.d.nd.talks.one?["rev"] as? NSNumber)?.intValue == (whole["rev"] as? NSNumber)?.intValue }; settle(0.4) }
+        func type(_ k: String, _ s: String) { if let f = d.fields[k] { window.makeFirstResponder(f); f.currentEditor()?.selectAll(nil); f.currentEditor()?.insertText(s); settle(0.2) } else { check("nd_field_\(k)", false, "not there") } }
+        fresh()
+        let sonnet: [String: Any] = ["id": "claude", "name": "Claude Code", "installed": true, "models": [["id": "opus", "name": "Opus 5.6"], ["id": "sonnet", "name": "Sonnet 5.6"]]]
+        hub.testAnswers["/api/talks"] = ["rows": [], "agents": [sonnet, ["id": "codex", "name": "Codex", "installed": true, "models": []], ["id": "opencode", "name": "OpenCode", "installed": false, "models": []]], "agent": ["id": "claude", "name": "Claude Code", "model": "opus", "modelName": "Opus 5.6"], "projectsRoot": "~/code"]
+        d.nd.talks.readAt = .distantPast
+        d.nd.past.older = false; d.ndFetchPast(now: true); settle(0.3)
+        put(NDWorld())
+        check("nd_box_agent", wait(3) { self.says("Claude Code, Opus 5.6", self.d.rows["nd:who"]) }, "\(d.nd.talks.agents.count)")
+        type("nd:box", Self.talkTitle)
+        check("nd_box_send_lit", d.buttons["nd:boxSend"]?.isEnabled == true, "")
+        shots("A3a")
+        // Who answers: the agents here with their models, one not here said and not to be pressed.
+        let m = d.whoMenu("claude", "Opus 5.6") { k, x in self.d.nd.talks.who = (k, x) }
+        check("nd_agents_menu", m.items.map(\.title) == ["Claude Code", "Codex", "OpenCode, not on this Mac"] && m.items[0].submenu?.items.first?.state == .on && m.items[2].action == nil, m.items.map(\.title).joined(separator: ", "))
+        m.items[0].submenu?.performActionForItem(at: 1); d.ndAgain(); settle(0.2)
+        check("nd_agent_picked", says("Claude Code, Sonnet 5.6", d.rows["nd:who"]), "")
+        d.nd.talks.who = nil
+        // More options opens in place; a new project is named from the words.
+        push(d.buttons["nd:options"])
+        check("nd_options", says("Fewer options") || d.buttons["nd:options"]?.title == "Fewer options", d.buttons["nd:options"]?.title ?? "none")
+        check("nd_options_folds_past", d.rows["nd:past"]?.window != nil && d.rows["past:p1"]?.window == nil, "")
+        if let r = d.rows["nd:boxNew"] { click(r) }
+        settle(0.3)
+        type("nd:box", "Make a packing list I can share with the people I travel with")
+        check("nd_new_named", d.fields["nd:newName"]?.stringValue == "Packing list" && says("~/code/packing-list"), "\(d.fields["nd:newName"]?.stringValue ?? "none") \(d.ndNewFolder())")
+        check("nd_own_label_room", (d.fields.first { $0.key.lowercased().contains("label") }?.value.frame.width ?? 0) > 150, "\(d.fields.filter { $0.value.window != nil }.map { "\($0.key) \(Int($0.value.frame.width))" })")
+        shots("A3b")
+        type("nd:newName", "Bags for the trip")
+        type("nd:box", "Make a packing list I can share")
+        check("nd_new_name_kept", d.fields["nd:newName"]?.stringValue == "Bags for the trip" && says("~/code/bags-for-the-trip"), d.ndNewFolder())
+        if let r = d.rows["nd.labelApp"] { click(r) }
+        settle(0.2)
+        type("nd:newRules", "Ask before you add a package")
+        d.nd.testFolder = "/made-up/elsewhere"
+        push(d.buttons["nd:folderChange"])
+        d.nd.testFolder = nil
+        check("nd_new_folder", says("/made-up/elsewhere/bags-for-the-trip") && d.fields["nd:newRules"]?.stringValue == "Ask before you add a package", d.ndNewFolder())
+        // A picture pasted in the box: a file of its own first, its place sent.
+        let png = NSImage(size: NSSize(width: 40, height: 30), flipped: false) { r in NSColor.orange.setFill(); r.fill(); return true }.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) } ?? Data()
+        let pb = NSPasteboard(name: NSPasteboard.Name("nd-talk")); pb.clearContents(); pb.setData(png, forType: .png)
+        d.fields["nd:box"]?.onPictures?(DeskAttach.items(pb))
+        settle(0.4)
+        let pic = DeskAttach.picks["nd:box"]?.first?.path
+        check("nd_box_picture", pic.map { FileManager.default.fileExists(atPath: $0) } == true && d.fields["nd:box"]?.stringValue == "Make a packing list I can share", pic ?? "none")
+        picture("nd-box-picture-1440-dark.png")
+        // Refused: said under the box, everything still in it.
+        hub.testPostAnswers["/api/talks/new"] = (409, ["error": "There is already a project called Bags for the trip.", "code": "project"])
+        push(d.buttons["nd:boxSend"])
+        check("nd_new_refused", wait(3) { self.says("There is already a project called Bags for the trip.") } && d.fields["nd:box"]?.stringValue == "Make a packing list I can share" && d.fields["nd:newName"]?.stringValue == "Bags for the trip", "")
+        let np = body("/api/talks/new")["newProject"] as? [String: Any]
+        check("nd_new_sent", np?["name"] as? String == "Bags for the trip" && np?["parentFolder"] as? String == "/made-up/elsewhere" && np?["label"] as? String == "App" && np?["rules"] as? String == "Ask before you add a package" && body("/api/talks/new")["project"] == nil && (body("/api/talks/new")["pictures"] as? [String])?.first == pic, "\(body("/api/talks/new"))")
+        if let id = DeskAttach.picks["nd:box"]?.first?.id { d.unpick("nd:box", id) }
+        if let pic { try? FileManager.default.removeItem(atPath: pic) }
+        // Esc folds the options; a project pressed is the one sent.
+        _ = d.escape(); settle(0.3)
+        check("nd_options_esc", !d.nd.talks.options && d.fields["nd:newName"]?.window == nil, "")
+        d.nd.talks.clear()
+        if let r = d.rows["nd:chip:garden"] { click(r) }
+        type("nd:box", Self.talkTitle)
+        let reading = talkRow("answering", "Reading your project", ago: 0, rev: 1, ["did": ["text": "Read src/watering-page.ts", "at": NDWorld.iso(1)]])
+        let readingWhole = talkWhole(reading, msgs: 1, lines: [(5, "Claude Code started", nil), (3, "Read", "README.md"), (1, "Read", "src/watering-page.ts")])
+        hub.testPostAnswers["/api/talks/new"] = (200, ["ok": true, "talk": readingWhole])
+        hub.testAnswers[one] = ["talk": readingWhole]
+        push(d.buttons["nd:boxSend"])
+        check("nd_say_opens", wait(3) { self.d.nd.talks.open == "t1" && self.d.detail is NDTalkCard } && !d.talkShown && d.ndHere, "\(d.nd.talks.open ?? "none") talk page \(d.talkShown)")
+        let sent = body("/api/talks/new")
+        check("nd_say_sent", sent["text"] as? String == Self.talkTitle && sent["project"] as? String == "garden" && sent["newProject"] == nil && (d.drafts["nd:box"] ?? "").isEmpty, "\(sent)")
+
+        // It reads: what it does, Stop, no box.
+        show(reading, readingWhole)
+        check("nd_reading", says("Reading your project", d.detail) && drawn(d.detail).contains { $0.stringValue == "Read src/watering-page.ts" } && d.buttons["talk:stop"]?.window != nil && d.fields["say:talk:t1"]?.window == nil && says("It can read your project. It changes nothing."), "")
+        check("nd_reading_side", d.rows["task:talk:t1"].map { self.says("Reading your project", $0) } == true, "")
+        shots("A3-sent")
+        hub.testPostAnswers["/api/talks/stop"] = (200, ["ok": true])
+        push(d.buttons["talk:stop"])
+        check("nd_stop", body("/api/talks/stop")["id"] as? String == "t1", "")
+        // Closed while it reads: a card under Working, a press opens it again.
+        push(d.buttons["detailClose"])
+        check("nd_talk_closes", wait(2) { self.d.detail == nil } && d.rows["talk:t1"]?.window != nil && says("Reading your project", d.column), "")
+        if let r = d.rows["talk:t1"] { click(r) }
+        check("nd_talk_reopens", wait(3) { self.d.detail is NDTalkCard }, "")
+
+        // Answered.
+        let idle = talkRow("idle", "Answered", ago: 0, rev: 2)
+        show(idle, talkWhole(idle, msgs: 2))
+        check("nd_answered", drawn(d.detail).contains { $0.stringValue == "Read 6 files, changed nothing" } && d.fields["say:talk:t1"]?.window != nil && d.rows["task:talk:t1"].map { self.says("Answered", $0) } == true && drawn(d.detail).filter { $0.stringValue == Self.talkTitle }.count == 1, "")
+        shots("A3c")
+        // Words being typed stay through what it does meanwhile, the keyboard with them.
+        type("say:talk:t1", "Let's do the sec")
+        let f0 = d.fields["say:talk:t1"]
+        show(talkRow("idle", "Answered", ago: 0, rev: 3), talkWhole(talkRow("idle", "Answered", ago: 0, rev: 3), msgs: 2))
+        check("nd_talk_typing_kept", d.fields["say:talk:t1"]?.stringValue == "Let's do the sec" && d.fields["say:talk:t1"]?.currentEditor() != nil && d.fields["say:talk:t1"]?.window != nil, "\(d.fields["say:talk:t1"] === f0)")
+        type("say:talk:t1", "Let's do the second one.")
+        let thinking = talkRow("answering", "Reading your project", ago: 0, rev: 4)
+        hub.testPostAnswers["/api/talks/say"] = (200, ["ok": true, "talk": talkWhole(thinking, msgs: 3)])
+        push(d.buttons["talk:send"])
+        check("nd_talk_say", body("/api/talks/say")["text"] as? String == "Let's do the second one." && (d.drafts["say:talk:t1"] ?? "").isEmpty, "\(body("/api/talks/say"))")
+
+        // The plan, and Start.
+        let planned = talkRow("plan", "Plan ready: 4 steps", ago: 0, rev: 5)
+        show(planned, talkWhole(planned, msgs: 4, plan: talkPlanOf(0, "open", started: false), decided: true))
+        check("nd_plan", says("Plan ready: 4 steps", d.detail) && says("Try it all on a phone", d.detail) && d.buttons["talk:start"]?.window != nil && d.buttons["talk:earlier"]?.title == "2 earlier messages", d.buttons["talk:earlier"]?.title ?? "no earlier")
+        check("nd_plan_not_waiting", d.nd.shown.isEmpty && d.rows["task:talk:t1"].map { self.says("Plan ready", $0) } == true, "")
+        check("nd_decided", says("Decided", d.nd.wait) && says("Show the week as one list, one line per day", d.nd.wait) && says("Still open", d.nd.wait) && says("Water a plant with one tap", d.nd.wait), "")
+        shots("A3d")
+        // The tick is drawn in the words' colour in both themes, never white on white.
+        check("nd_tick_in_light", !sameInk("tick-c", "tx"), "")
+        // A line decided: changed, taken out; one still open talked about.
+        let im = d.itemMenu("t1", ["id": "d1", "text": "x", "saved": NSNull()], decided: true)
+        check("nd_decided_menu", im.items.map(\.title) == ["Edit", "Keep with my decisions", "Take it out"], im.items.map(\.title).joined(separator: ", "))
+        hub.testPostAnswers["/api/talks/item"] = (200, ["ok": true])
+        im.performActionForItem(at: 0); settle(0.3)
+        if let f = d.fields["talk:item"] { f.stringValue = "One list for the week"; f.onSubmit?("One list for the week") }
+        settle(0.3)
+        check("nd_decided_edit", body("/api/talks/item")["action"] as? String == "edit" && body("/api/talks/item")["text"] as? String == "One list for the week" && body("/api/talks/item")["item"] as? String == "d1", "\(body("/api/talks/item"))")
+        im.performActionForItem(at: 2); settle(0.3)
+        check("nd_decided_out", body("/api/talks/item")["action"] as? String == "strike", "")
+        // A step moved.
+        hub.testPostAnswers["/api/talks/plan"] = (200, ["ok": true])
+        if let sm = d.rows["talk:step:1"]?.menuItems?() { check("nd_step_menu", sm.items.map(\.title) == ["Move up", "Move down", "Take this step out"], ""); sm.performActionForItem(at: 0); settle(0.3) }
+        check("nd_step_moved", body("/api/talks/plan")["order"] as? [String] == ["s2", "s1", "s3", "s4"], "\(body("/api/talks/plan"))")
+        // Closed: under Ready to start, not counted as waiting.
+        push(d.buttons["detailClose"])
+        check("nd_plan_ready_to_start", says("Ready to start", d.nd.wait) && d.rows["plan:t1"]?.window != nil && d.nd.shown.isEmpty, "")
+        if let r = d.rows["plan:t1"] { click(r) }
+        check("nd_plan_opens", wait(3) { self.d.buttons["talk:start"]?.window != nil }, "")
+        // Changed meanwhile: said, and nothing starts; then it starts.
+        hub.testPostAnswers["/api/talks/start"] = (409, ["error": "The plan changed. Read it again, then press Start.", "code": "changed"])
+        push(d.buttons["talk:start"])
+        check("nd_start_changed", wait(3) { self.says("The plan changed. Read it again, then press Start.") } && body("/api/talks/start")["rev"] as? Int == 1, "\(body("/api/talks/start"))")
+        let at1: [String: Any] = ["branch": "week-list", "step": ["n": 1, "of": 4, "text": "Find which plants need water each day"], "work": "w-week", "surfaceId": "ravenry:paaaaaag"]
+        let works = talkRow("working", "Step 1 of 4: Find which plants need water each day", ago: 0, rev: 6, at1)
+        let worksWhole = talkWhole(works, msgs: 5, plan: talkPlanOf(1, "now", started: true), lines: [(5, "You pressed Start", nil), (3, "Made its own copy of the project", nil), (1, "Read", "src/schedule.ts")], decided: true)
+        hub.testPostAnswers["/api/talks/start"] = (200, ["ok": true, "work": "w-week", "talk": worksWhole])
+        push(d.buttons["talk:start"])
+        var w = NDWorld()
+        w.session("garden", 0, "The week as one list", "claude", "moving", ago: 5, branch: "week-list", now: "Working", tool: "Read src/schedule.ts", work: "w-week")
+        w.work("garden", "w-week", "The week as one list", "moving", line: "Step 1 of 4: Find which plants need water each day", step: (1, 4), branch: "week-list", ago: 5, n: 0, more: ["talk": "t1"])
+        show(works, worksWhole, w)
+        check("nd_works", says("Working on step 1 of 4", d.detail) && says("Find which plants need water each day", d.detail) && drawn(d.detail).contains { $0.stringValue == "Read src/schedule.ts" } && d.buttons["talk:start"]?.window == nil && d.buttons["talk:earlier"]?.title == "4 earlier messages", d.buttons["talk:earlier"]?.title ?? "none")
+        check("nd_task_once", d.rows["task:talk:t1"].map { self.says("Step 1 of 4", $0) } == true && d.rows["task:work:w-week"] == nil && d.rows["task:session:\(w.key("garden"))"] == nil, "")
+        // What it did last is whole while the card has the room.
+        check("nd_log_whole", drawn(d.detail).contains { $0.stringValue == "Made its own copy of the project" && $0.frame.width + 1 >= $0.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: 4000, height: 100)).width }, "\(drawn(d.detail).filter { $0.stringValue.hasPrefix("Made") }.map { $0.frame.width })")
+        shots("A4a")
+        // Its work and its session, pressed anywhere, are this same conversation.
+        push(d.buttons["detailClose"])
+        check("nd_work_has_its_name", d.rows["work:w-week"].map { self.says(Self.talkTitle, $0) } == true, "")
+        if let r = d.rows["work:w-week"] { click(r) }
+        check("nd_work_opens_talk", wait(3) { self.d.nd.talks.open == "t1" && self.d.selectedSession == nil }, "")
+        _ = d.escape(); settle(0.2)
+        check("nd_talk_esc", d.nd.talks.open == nil && d.detail == nil, "")
+        d.openChat(w.key("garden"))
+        check("nd_session_opens_talk", wait(3) { self.d.nd.talks.open == "t1" && self.d.selectedSession == nil }, "")
+
+        // It asks: the question at its end, once, in place of the box.
+        var q = NDWorld()
+        q.session("garden", 0, "The week as one list", "claude", "card", ago: 20, branch: "week-list", work: "w-week")
+        q.work("garden", "w-week", "The week as one list", "moving", line: "Step 1 of 4", step: (1, 4), branch: "week-list", ago: 20, n: 0, more: ["talk": "t1", "working": false])
+        q.call("c-start", "garden", 0, "ask", "Should the week start today or on Monday?", ago: 20, ["workId": "w-week", "options": ["Today", "Monday"], "words": ["head": "Should the week start today or on Monday?", "about": ["The next seven days, most urgent first", "The same days for the whole week"]]])
+        let asks = talkRow("waiting", "Waiting for you", ago: 0, rev: 7, at1.merging(["waiting": ["kind": "question", "text": "Should the week start today or on Monday?", "card": "c-start"]]) { $1 })
+        d.drafts["say:talk:t1"] = "And make it blue"
+        show(asks, talkWhole(asks, msgs: 5, plan: talkPlanOf(1, "waiting", started: true), lines: [(9, "Read", "src/schedule.ts"), (6, "Added", "src/week-list.ts"), (3, "Ran the tests, 12 passed", nil)], decided: true), q)
+        let question = "Should the week start today or on Monday?"
+        check("nd_talk_asks_once", drawn().filter { $0.stringValue == question }.count == 1 && says(question, d.detail) && d.fields["say:talk:t1"]?.window == nil && says("Nothing else.", d.nd.wait) && d.rows["desk"].map { self.says("1", $0) } == true, "\(drawn().filter { $0.stringValue == question }.count)")
+        check("nd_talk_step_waits", says("Step 1 of 4", d.detail) && !says("Working on step 1 of 4"), "")
+        shots("A4b")
+        // All that was said, the plan on one line in it.
+        let asks6 = asks.merging(["rev": 8]) { $1 }
+        show(asks6, talkWhole(asks6, msgs: 6, plan: talkPlanOf(1, "waiting", started: true), decided: true), q)
+        push(d.buttons["talk:earlier"])
+        check("nd_talk_all", drawn(d.detail).contains { $0.stringValue.hasPrefix("Read 6 files") } && says("The plan, 4 steps", d.detail) && says("Let's do the second one.", d.detail) && says(question, d.detail), "")
+        shots("A6", [(1440, 900), (1440, 1000), (1100, 720)])
+        if let r = d.rows["talk:planLine"] { click(r); settle(0.3) }
+        check("nd_plan_unfolds", says("Try it all on a phone", d.detail), "")
+        d.nd.talks.plan = false; d.nd.talks.all = false; d.ndAgain(); settle(0.2)
+        // Another that waits, opened at the right: this one folds to a line, and comes back.
+        var q2 = q
+        q2.session("photo", 0, "Group photos by place", "codex", "card", ago: 60)
+        q2.call("c-blur", "photo", 0, "ask", "Keep the blurred ones?", ago: 60, ["options": ["Keep", "Leave out"]])
+        put(world([asks6], q2))
+        check("nd_talk_other_is_line", d.rows["line:call:c-blur"]?.window != nil && !says("Keep the blurred ones?"), "")
+        if let l = d.rows["line:call:c-blur"] { click(l); settle(0.4) }
+        check("nd_talk_folds_its_question", says("Keep the blurred ones?") && !says(question) && d.rows["nd:asksHere"]?.window != nil, "")
+        if let l = d.rows["nd:asksHere"] { click(l); settle(0.4) }
+        check("nd_talk_question_back", says(question, d.detail) && !says("Keep the blurred ones?"), "")
+        put(world([asks6], q)); settle(0.2)
+        // Answered from the conversation: the box back with the words that were in it.
+        hub.testPostAnswers["/api/checkpoints/answer"] = (200, ["ok": true])
+        if let r = d.buttons["call:c-start:opt:1"] as? DeskKeyRow ?? d.buttons.first(where: { $0.key.hasPrefix("call:c-start") && $0.value is DeskKeyRow })?.value as? DeskKeyRow { press(r) }
+        settle(0.4)
+        check("nd_talk_answers", body("/api/checkpoints/answer")["id"] as? String == "c-start", "\(body("/api/checkpoints/answer")) \(d.buttons.keys.filter { $0.contains("c-start") })")
+        let again = talkRow("working", "Step 2 of 4: Show them as one list, day by day", ago: 0, rev: 9, at1.merging(["step": ["n": 2, "of": 4, "text": "x"]]) { $1 })
+        show(again, talkWhole(again, msgs: 6, plan: talkPlanOf(2, "now", started: true), decided: true), w)
+        check("nd_talk_box_back", d.fields["say:talk:t1"]?.window != nil && d.fields["say:talk:t1"]?.stringValue == "And make it blue" && says("Working on step 2 of 4", d.detail), d.fields["say:talk:t1"]?.stringValue ?? "none")
+        Notices.shared.unanswer("c-start")
+        d.drafts["say:talk:t1"] = nil
+
+        // Finished: to check in the conversation, accepted there.
+        var r = NDWorld()
+        r.work("garden", "w-week", "The week as one list", "ready", ago: 30, more: ["talk": "t1", "readyAt": NDWorld.iso(30), "allProven": true, "proven": 1, "total": 1, "result": ["title": "The week is one list", "line": "One line a day, the thirsty ones first."],
+                                                                                    "checks": [["key": "k1", "text": "Each day shows its plants", "frozen": true, "proven": true, "proof": ["kind": "test", "state": "proven", "at": NDWorld.iso(60)]]], "steps": []])
+        let ready = talkRow("waiting", "Waiting for you", ago: 0, rev: 10, at1.merging(["step": NSNull(), "surfaceId": NSNull(), "waiting": ["kind": "check", "text": "The week is one list", "card": NSNull()]]) { $1 })
+        show(ready, talkWhole(ready, msgs: 6, plan: talkPlanOf(5, "now", started: true), decided: true), r)
+        check("nd_talk_result", says("The week is one list", d.detail) && says("All 4 steps done", d.detail) && d.buttons["accept:w-week"]?.window != nil, d.buttons.keys.filter { $0.contains("w-week") }.joined(separator: " "))
+        shots("talk-result", [(1440, 900)])
+        hub.testPostAnswers["/api/works/accept"] = (200, ["ok": true])
+        push(d.buttons["accept:w-week"])
+        check("nd_talk_accept", wait(3) { body("/api/works/accept")["id"] as? String == "w-week" }, "\(body("/api/works/accept"))")
+        // Done: among the past ones once closed, Continue opens it.
+        let done = talkRow("done", "Done at 10:58", ago: 1, rev: 11, at1.merging(["step": NSNull(), "surfaceId": NSNull()]) { $1 })
+        show(done, talkWhole(done, msgs: 6, plan: talkPlanOf(5, "now", started: true), decided: true))
+        push(d.buttons["detailClose"])
+        check("nd_talk_past", d.rows["past:talk:t1"]?.window != nil && (d.rows["past:talk:t1"].map { y("past:p1") > frame($0).minY } ?? false), "")
+        push(d.buttons["nd:go:talk:t1"])
+        check("nd_talk_past_opens", wait(3) { self.d.nd.talks.open == "t1" }, "")
+        // Gone elsewhere: it closes.
+        d.ndTalkMoved(["id": "t1", "rev": 12, "deleted": true])
+        check("nd_talk_gone_closes", wait(2) { self.d.nd.talks.open == nil && self.d.detail == nil }, "")
+
+        // With no project, Start asks which.
+        let loose = talkRow("plan", "Plan ready: 4 steps", ago: 0, rev: 13, ["project": NSNull()])
+        show(loose, talkWhole(loose, msgs: 4, plan: talkPlanOf(0, "open", started: false), can: ["needsProject": true]))
+        d.ndOpenTalk("t1"); _ = wait(3) { self.d.buttons["talk:start"]?.window != nil }; settle(0.3)
+        d.nd.testMenus = true
+        let before = count("/api/talks/start")
+        push(d.buttons["talk:start"])
+        check("nd_start_asks_project", count("/api/talks/start") == before && d.nd.startMenu?.items.first?.title == "Garden planner", d.nd.startMenu?.items.map(\.title).joined(separator: ", ") ?? "no menu")
+        d.nd.startMenu?.performActionForItem(at: 0); settle(0.3)
+        check("nd_start_in_project", body("/api/talks/start")["project"] as? String == "garden", "\(body("/api/talks/start"))")
+        d.nd.testMenus = false
+        d.ndClose()
+
+        // Nothing leads to the old page: every way in fills the box or opens the conversation.
+        put(NDWorld())
+        d.showTalk(); settle(0.3)
+        check("nd_no_talk_page", !d.talkShown && d.ndHere && d.fields["nd:box"]?.window != nil, "")
+        d.show(project: "photo"); settle(0.3)
+        d.talkAbout("About the photos", project: "photo"); settle(0.3)
+        check("nd_talk_about_fills", !d.talkShown && d.ndHere && d.fields["nd:box"]?.stringValue == "About the photos" && d.current.flatMap { self.d.ndBoxPicked($0) } == "photo", d.fields["nd:box"]?.stringValue ?? "none")
+        check("nd_no_talk_menu", d.current.map { !self.d.ndFootMenu($0).items.contains { $0.title == t("nav.talk") } } == true, "")
+        d.drafts["nd:box"] = nil
+        hub.testAnswers[one] = nil
+        hub.testAnswers["/api/talks"] = nil
+        fresh()
+    }
+
+    /// Whether an icon is drawn the same dark and light.
+    private func sameInk(_ name: String, _ tint: String) -> Bool {
+        func ink(_ dark: Bool) -> CGFloat {
+            guard let img = SharedIcons.image(name, color: tint, size: 20, dark: dark), let tiff = img.tiffRepresentation, let r = NSBitmapImageRep(data: tiff) else { return -1 }
+            var sum: CGFloat = 0, n: CGFloat = 0
+            for x in 0..<r.pixelsWide { for y in 0..<r.pixelsHigh { if let c = r.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.6 { sum += c.brightnessComponent; n += 1 } } }
+            return n > 0 ? sum / n : -1
+        }
+        let a = ink(true), b = ink(false)
+        return a < 0 || b < 0 || abs(a - b) < 0.3
     }
 }

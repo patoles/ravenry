@@ -24,10 +24,10 @@ enum ND {
         "dark": ["tx2": (0xA9A9B0, 1), "tx3": (0x7E7E87, 1), "sheet-ring": (0x2F2F34, 1), "sep": (0x2F2F34, 1), "card2": (0x35353B, 1), "link": (0x3D93FF, 1),
                  "nd-bar": (0x1A1A1C, 1), "nd-field": (0x121214, 1), "nd-you-l": (0xFF9F0A, 0.5), "nd-dot": (0x5A5A62, 1), "nd-done": (0x9A9AA2, 1),
                  "nd-boxring": (0x44444B, 1), "nd-dash": (0x3C3C42, 1), "nd-tile": (0x4A4A52, 1), "nd-halo": (0x0A84FF, 0.13), "nd-chip": (0x0A84FF, 0.13),
-                 "nd-menu": (0x28282C, 1), "nd-press": (0x3A3A40, 1), "nd-sel": (0x28282C, 1)],
+                 "nd-phone": (0x46464D, 1), "nd-menu": (0x28282C, 1), "nd-press": (0x3A3A40, 1), "nd-sel": (0x28282C, 1)],
         "light": ["nd-bar": (0xF7F6F4, 1), "nd-field": (0xF6F5F2, 1), "nd-you-l": (0xD9770A, 0.5), "nd-dot": (0xB4B4B9, 1), "nd-done": (0x8A8A90, 1),
                   "nd-boxring": (0xC9C7C1, 1), "nd-dash": (0xC9C7C1, 1), "nd-tile": (0xDEDCD6, 1), "nd-halo": (0x2F6FEB, 0.13), "nd-chip": (0x2F6FEB, 0.10),
-                  "nd-menu": (0xFFFFFF, 1), "nd-press": (0xEEEDE9, 1), "nd-sel": (0xE4E2DD, 1)],
+                  "nd-phone": (0xB4B4B9, 1), "nd-menu": (0xFFFFFF, 1), "nd-press": (0xEEEDE9, 1), "nd-sel": (0xE4E2DD, 1)],
     ]
 
     // The four sizes, two weights.
@@ -48,7 +48,7 @@ enum ND {
 
     /// "Codex", "Claude Code"; nil for a kind the Desk has no mark for.
     static func agentName(_ kind: String?) -> String? {
-        switch kind { case "claude": return "Claude Code"; case "codex": return "Codex"; case .some(let k) where !k.isEmpty: return k.prefix(1).uppercased() + k.dropFirst(); default: return nil }
+        switch kind { case "claude": return "Claude Code"; case "codex": return "Codex"; case "antigravity": return "Antigravity CLI"; case "opencode": return "OpenCode"; case .some(let k) where !k.isEmpty: return k.prefix(1).uppercased() + k.dropFirst(); default: return nil }
     }
 
     /// What an agent last did, its paths and its code in code type: words between backticks, and a word that is a path.
@@ -165,6 +165,15 @@ final class NewDeskState {
     var chat: DeskChat?
     var pastCard: (sig: String, view: Box, rows: [String: DeskPress], buttons: [String: RButton])?
     weak var menu: NDMenu?
+    /// The first launch over the Desk (NewDeskFirst), and whether it is over for good.
+    var first: NDFirst?
+    var firstDone = false, firstAsked = false
+    /// The conversations (NewDeskTalks), the new project's folder as it is named, Start's projects.
+    let talks = NDTalks()
+    let folderLabels = NSHashTable<NSTextField>.weakObjects()
+    var startMenu: NSMenu?
+    /// The self-tests': the folder a panel would give, menus built and not opened.
+    var testFolder: String?, testMenus = false
     /// The box whole was drawn at the last build: the keyboard goes to it when it appears, not at each build.
     var boxFull = false
 }
@@ -195,6 +204,7 @@ extension DeskView {
 
     /// The new Desk's frames, over what layout() gave.
     func ndPlace() {
+        if ndFirstPlace() { return }
         let W = bounds.width, H = bounds.height, rail = ndRail
         // The sidebar: pages, projects, Settings at its foot.
         let inner = sideWNow - 25
@@ -235,7 +245,7 @@ extension DeskView {
         let y = f.y0 + 48 + 16
         // Low, with its question in it, the conversation takes the folded list's room: the question is seen whole.
         func asks(_ v: NSView) -> Bool { v is DeskCallsScroll || v.subviews.contains(where: asks) }
-        let low = H < 800 && asks(d)
+        let low = asks(d) && (H < 800 || d is NDTalkCard)
         let fh = low ? 0 : nd.foot.subviews.first.map { ceil($0.fittingSize.height) } ?? 0
         let most = max(200, H - y - fh - (fh > 0 ? 8 : 0) - 24)
         // Trace open under it takes the window's foot, as on every page.
@@ -243,6 +253,11 @@ extension DeskView {
         d.frame = NSRect(x: f.x0, y: y, width: f.left, height: room)
         if d.superview === self {
             d.layoutSubtreeIfNeeded()
+            if let t = d as? NDTalkCard {
+                t.needsLayout = true
+                t.layoutSubtreeIfNeeded()
+                if t.natural > 0, t.natural < room { d.frame.size.height = max(120, ceil(t.natural)); t.needsLayout = true; t.layoutSubtreeIfNeeded() }
+            }
             let c = [chat, nd.chat].compactMap { $0 }.first { $0.view.isDescendant(of: d) }
             if let c, !c.view.isHidden {
                 let slack = c.view.scroll.contentView.bounds.height - (c.view.scroll.documentView?.frame.height ?? 0)
@@ -252,7 +267,7 @@ extension DeskView {
                 if h > 40, h < room { d.frame.size.height = h }
             }
         }
-        nd.foot.frame = NSRect(x: f.x0, y: d.frame.maxY + 8, width: f.left, height: fh)
+        nd.foot.frame = NSRect(x: f.x0, y: d.frame.maxY + (d is NDTalkCard ? 16 : 8), width: f.left, height: fh)
         nd.foot.subviews.first?.frame = nd.foot.bounds
         nd.foot.isHidden = traceA != nil || low
         ndMorePlace()
@@ -262,7 +277,7 @@ extension DeskView {
     func ndSig(_ st: HubState) -> String {
         let n = nd
         return [n.open ?? "", n.aside.map { "\($0.chat)>\($0.key)" } ?? "", n.order.joined(separator: ","), "\(n.boxOpen)|\(n.boxProject ?? "")|\(n.boxNone)|\(n.pastOpen)|\(n.pastAll)|\(n.doneOpen)|\(n.moreProjects)|\(ndRail)",
-                n.folders.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ","), n.past.sig, n.pastShown ?? "", n.going.map { "\($0.id)|\($0.key ?? "")" } ?? "",
+                n.folders.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ","), n.past.sig, n.talks.sig, n.pastShown ?? "", n.going.map { "\($0.id)|\($0.key ?? "")" } ?? "",
                 n.errors.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ","), "\(host?.phoneOpen() ?? false)|\(host?.machinesDot() == true)|\(Notices.shared.newCount)",
                 "\(Int(When.now().timeIntervalSince1970 / 60))"].joined(separator: "\u{1}")
     }

@@ -931,7 +931,7 @@ final class DeskChat: NSObject {
             let when = time.map { ND.fix(ND.small($0)) }
             if his { return hstack([ND.fix(ND.strong(t("nd.you"))), when, spring()], spacing: 8) }
             let k = agent.kind ?? "", said = [agent.model, time].compactMap { $0 }.joined(separator: ", ")
-            return hstack([["claude", "codex"].contains(k) ? Icon("agent-\(k)", "tx", size: 14) : nil, ND.fix(ND.strong(ND.agentName(agent.kind) ?? t("desk.chatThem"))), ND.fix(ND.small(said)), spring()], spacing: 8)
+            return hstack([NDFirst.order.contains(k) ? Icon("agent-\(k)", "tx", size: 14) : nil, ND.fix(ND.strong(ND.agentName(agent.kind) ?? t("desk.chatThem"))), ND.fix(ND.small(said)), spring()], spacing: 8)
         }
         if his { return hstack([spring(), DK.small(t("desk.chatYou"), "you", 11.5, .semibold), time.map { DK.small($0, "tx3", 11.5) }], spacing: 5) }
         return hstack([DK.dot("tx3", 6), DK.small(t("desk.chatThem"), "tx2", 11.5, .semibold), time.map { DK.small($0, "tx3", 11.5) }, spring()], spacing: 6)

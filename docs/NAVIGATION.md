@@ -19,19 +19,35 @@ still has.
 | Press | Opens |
 |---|---|
 | The box, one line high | the box whole, in its place |
+| Send | the conversation in the middle, under the box; nothing in the project changes before Start |
+| More options, New project (also at the side) | a new project's name, folder, label and rules, in the box; Use a folder you have picks one on disk |
+| Claude Code, Opus 5.6 (the quiet label) | the agents signed in on this Mac and their models |
+| Start, on a plan in a conversation | the same conversation, at work: its steps, what it did last, its question at the end, its result with Accept |
+| A conversation's dots | rename it, move it to another project, everything it did, its task, delete it |
 | A line under Waiting for you | its card, in its place; the one open folds in its own |
 | An open card, anywhere but on an answer (Return too) | its conversation in the middle; its question is then at the conversation's end and not at the right |
 | A card at work | its conversation, else the task |
-| A plan under Ready to start | the task with its plan and Start it |
+| A plan under Ready to start | its conversation, else the task, with its plan and Start |
 | A past conversation | what was said, to read, with Continue at its foot |
 | Continue, Move here | the same conversation, in the same folder; a folder not in Ravenry is added as a project first |
 | The chevron at the top of an open conversation, Esc | the Desk as it was |
 | A project at the side | its tasks under it, with the project's page on its last line; right-click for its menu |
 | The folder icon (a window under 1240 points) | every project by name, to its page, and New project |
-| Settings, and the dots beside it | Settings; usage, the checker, Updates, the phone, Talk, New task, Learn, Machines, Alerts (right-click on the icon in a small window) |
+| Settings, and the dots beside it | Settings; usage, the checker, Updates, the phone, Learn, Machines, Alerts (the dots are an icon of their own above Settings in a small window) |
 
 The Desk's number counts what waits for the person, a finished task to check
-among it; a plan ready to start is not in it.
+among it; a plan ready to start is not in it. While the open conversation
+holds a question it is the only open card, where the reply box was; the title
+at the right then says Also waiting for you. A press on a line there opens it
+and folds the conversation's question to "Waiting for your answer".
+
+The first launch is a page of its own: the agents on this Mac (Ready, Not
+signed in, Not on this Mac), the projects found in the person's history with
+the recent ones ticked, the phone if they want it, and one button.
+
+Nothing on the new Desk leads to the Talk page: what led there (an idea's
+talk, a shortcut, a talk about a task or a project) fills the box or opens
+the conversation. An older talk opens as a conversation.
 
 ## The map
 

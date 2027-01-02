@@ -602,7 +602,7 @@ extension DeskView {
     /// What was added to a box changed: drawn again over the box in place at once (a paste is drawn within its 100 ms,
     /// where the Desk's whole build takes about as long on his board), then the Desk's build once that is shown (its
     /// parts keyed on what was added, DeskAttach.picks).
-    private func attachChanged(_ k: String) {
+    func attachChanged(_ k: String) {
         if !(DeskAttach.picks[k] ?? []).contains(where: { $0.saving }), let go = DeskAttach.waiting.removeValue(forKey: k) { go() }
         // Only the box drawn now, its field still in it (the Desk hands a field on to the box of its next draw).
         if let at = DeskAttach.boxes[k], let box = at.box, let field = at.field, box.window != nil, field.isDescendant(of: box) {

@@ -69,7 +69,7 @@ const FENCE = '```ravenry';
 function placeWords(t) {
   const p = t.project && deps.project(t.project.id);
   if (p) return `It is about the project ${p.name}, in ${p.folder}. Read there what you need before you answer (its CLAUDE.md, AGENTS.md or README first, then the files the question is about), and look for files in that folder only.`;
-  if (t.newProject) return `It is about a new project, ${t.newProject.name}. Its folder does not exist yet, so there is nothing to read: it is made when they press Start.`;
+  if (t.newProject) return `It is about a new project, ${t.newProject.name}. Its folder does not exist yet, so there is nothing to read: it is made when they press Start.${t.newProject.rules ? ` What they want there, always: ${t.newProject.rules.join(' / ')}` : ''}`;
   return 'It is about no project. There are no files to read.';
 }
 
@@ -239,7 +239,9 @@ function placeOf({ project, newProject, text = '' }) {
   if (newProject && typeof newProject === 'object') {
     const name = oneLine(newProject.name) || nameFrom(text);
     const c = deps.checkProject({ name, parentFolder: newProject.parentFolder || null });
-    return { project: null, newProject: { name: c.name, folder: c.folder, parentFolder: newProject.parentFolder || null } };
+    // Its label (sorting only) and what its agents should always or never do: written in it when Start makes it.
+    const rules = String(newProject.rules || '').split('\n').map(oneLine).filter(Boolean).slice(0, 20).map((l) => cut(l, 300));
+    return { project: null, newProject: { name: c.name, folder: c.folder, parentFolder: newProject.parentFolder || null, ...oneLine(newProject.label) && { label: cut(newProject.label, 40) }, ...rules.length && { rules } } };
   }
   if (project == null || project === '') return { project: null, newProject: null };
   const p = deps.project(String(project));
@@ -594,7 +596,7 @@ export async function start({ id, rev, project = null, newProject = null } = {})
   starting.add(t.id);
   try {
     if (place.newProject) {
-      const made = await deps.makeProject({ name: place.newProject.name, parentFolder: place.newProject.parentFolder, goal: t.plan.goal });
+      const made = await deps.makeProject({ name: place.newProject.name, parentFolder: place.newProject.parentFolder, goal: t.plan.goal, label: place.newProject.label || null, rules: place.newProject.rules || [] });
       place.project = { id: made.id, name: made.name };
       place.newProject = null;
     }

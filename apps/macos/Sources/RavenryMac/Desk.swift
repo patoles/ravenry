@@ -993,7 +993,7 @@ final class DeskView: Box {
     func typed(_ f: () -> Void) { typingWrite = true; f(); typingWrite = false }
     /// Bumped for a box when the Desk itself changes what it holds (emptied after a send, a draft loaded, a line
     /// added): its part drawn again then, never for the words typed in it.
-    private(set) var draftGen: [String: Int] = [:]
+    var draftGen: [String: Int] = [:]
     private func draftsChanged<V: Equatable>(_ old: [String: V], _ new: [String: V]) {
         guard !typingWrite else { return }
         for k in Set(old.keys).union(new.keys) where old[k] != new[k] { draftGen[k, default: 0] += 1 }
@@ -1094,7 +1094,7 @@ final class DeskView: Box {
 
     override var acceptsFirstResponder: Bool { true }
 
-    var detailShown: Bool { selected != nil || selectedCall != nil || selectedSession != nil || (ndHere && nd.pastShown != nil) }
+    var detailShown: Bool { selected != nil || selectedCall != nil || selectedSession != nil || (ndHere && (nd.pastShown != nil || nd.talks.open != nil)) }
 
     /// The selected session as it last was (its panel drawn from it while the hub's list leaves it out), and since when
     /// it has been missing.
@@ -1272,6 +1272,7 @@ final class DeskView: Box {
     func closeFront() -> String? {
         if picture != nil { closePicture(); return "picture" }
         if ndHere, nd.pastShown != nil { ndClose(); return "past" }
+        if ndHere, nd.talks.open != nil, selected == nil, selectedSession == nil, selectedCall == nil { ndClose(); return "conversation" }
         if selectedProof != nil { closeProof(); return "proof" }
         if detailShown { selected = nil; selectedCall = nil; selectedSession = nil; signature = ""; update(current); return "panel" }
         if talkShown { talkShown = false; signature = ""; update(current); return "talk" }
@@ -1285,6 +1286,8 @@ final class DeskView: Box {
 
     /// Talk, from its row at the foot of the projects column.
     func showTalk() {
+        // The new Desk has no page of its own for it: the box.
+        if DeskView.newDesk { ndBoxWith(""); return }
         if framed { host?.unframe() }
         leavePage()
         talkShown = true
@@ -1337,7 +1340,8 @@ final class DeskView: Box {
     }
 
     /// Talk, its box filled with words for the person to finish and send (a project's Talk about it, Draft it in Talk).
-    func talkAbout(_ words: String) {
+    func talkAbout(_ words: String, project: String? = nil) {
+        if DeskView.newDesk { ndBoxWith(words, project: project); return }
         showTalk()
         talkPage.field.stringValue = words
         talkPage.field.invalidateIntrinsicContentSize()
@@ -1446,6 +1450,8 @@ final class DeskView: Box {
 
     /// Open its chat: the session's panel on Chat, at its foot, or at its last reply (Read it all).
     func openChat(_ key: String, lastReply: Bool = false) {
+        // The work of a conversation is that conversation.
+        if DeskView.newDesk, let st = current, let id = ndTalkOf(st, chat: key)?["id"] as? String { ndOpenTalk(id); return }
         chatChosen(key, lastReply: lastReply)
         update(current)
     }
@@ -1559,6 +1565,9 @@ final class DeskView: Box {
         if picture != nil { closePicture(); return true }
         if let m = nd.menu { m.close(); return true }
         if ndHere, nd.pastShown != nil { ndClose(); log.append("esc: past"); return true }
+        if ndHere, nd.talks.renaming || nd.talks.editing != nil { nd.talks.renaming = false; nd.talks.editing = nil; ndAgain(); log.append("esc: words"); return true }
+        if ndHere, nd.talks.open != nil, selected == nil, selectedSession == nil, selectedCall == nil { ndClose(); log.append("esc: conversation"); return true }
+        if ndHere, !detailShown, nd.talks.options { nd.talks.options = false; nd.talks.new = false; ndAgain(); log.append("esc: options"); return true }
         if ndHere, nd.boxOpen { nd.boxOpen = false; ndAgain(); log.append("esc: box"); return true }
         if talkShown { talkShown = false; signature = ""; update(current); log.append("esc: talk"); return true }
         // A page of your own: back to Pages, where it was opened from; else (Activity too) the Desk.
@@ -1886,7 +1895,7 @@ final class DeskView: Box {
         // it last was until it comes back. It closes only when the person closes it; a session gone from the board
         // for good says so in its panel (sessionEnded); one that handed off moves to its fresh session (followHandOff).
         followHandOff(st)
-        if DeskView.newDesk { ndFollow(st) }
+        if DeskView.newDesk { ndFirstCheck(st); ndFollow(st) }
         if let k = selectedSession {
             if let x = st.deskSession(k) ?? pageSession(k) { heldSession = x; heldGoneSince = nil }
             else if heldSession?.key == k {
@@ -4067,6 +4076,7 @@ final class DeskView: Box {
     /// state, the calls (a session's chat ends on its own) and the pieces of work.
     private func detailPart(_ st: HubState, _ calls: [[String: Any]], _ allCalls: [[String: Any]], _ allWs: [HubWork]) -> Box? {
         if ndHere, let id = nd.pastShown, selected == nil, selectedSession == nil, selectedCall == nil { return ndPastDetail(st, id) }
+        if ndHere, let id = nd.talks.open, selected == nil, selectedSession == nil, selectedCall == nil { return ndTalkDetail(st, id) }
         let x = anySession(st, selectedSession)
         // The calls it shows (a chat's waiting ones at its foot, a work's) are its ids too: one being answered is drawn so.
         let ids = [selected, selectedCall, selectedSession, selectedProof, x?.key].compactMap { $0 } + allCalls.compactMap { $0["id"] as? String }
