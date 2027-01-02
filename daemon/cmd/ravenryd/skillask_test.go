@@ -38,3 +38,15 @@ func TestSkillNoWaitAnswerComesBack(t *testing.T) {
 		}
 	}
 }
+
+// A question a person who has not followed the work can answer: short and
+// plain, its technical details on the lines after the first (the card shows
+// them under it, hub/server/cpwords.mjs splitTitle).
+func TestSkillAskOneShortPlainQuestion(t *testing.T) {
+	g := strings.Join(strings.Fields(skillText()), " ")
+	for _, c := range []string{"Ask one short question in plain words", "someone who has not followed the work can answer", "each answer is a few plain words", "Never put a branch, a command or a file name in the question", `ravenry ask --wait $'Add the new tilt to the game now?\nMerges`} {
+		if !strings.Contains(g, c) {
+			t.Errorf("the guide does not say %q", c)
+		}
+	}
+}

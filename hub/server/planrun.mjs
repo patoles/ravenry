@@ -26,7 +26,7 @@ export function runRules() {
     '(1) Work the steps in order, starting at the first step not marked [x] or [-].',
     '(2) Tick a step [x] only after adding under it a line "- Proof: <evidence> (HH:MM)" that holds real evidence: a command and its result, a number, or the path of a screenshot you looked at.',
     '(3) At a Branch, when the work answers its question, mark the arm taken [x] with its evidence and every other arm [-].',
-    '(4) At a Gate, or at any outcome the plan did not foresee, mark that step [?], add under it "- Question: <your question>" and "- Choices: <a> | <b>", add a Log line, then stop and end your turn with that question.',
+    '(4) At a Gate, or at any outcome the plan did not foresee, mark that step [?], add under it "- Question: <your question>" and "- Choices: <a> | <b>", add a Log line, then stop and end your turn with that question. Ask it short, in plain words someone who has not followed the work can answer, each choice a few plain words; technical details (a branch, a command, a file) go in the Log line, never in the question.',
     '(5) Never skip a gate, and never answer one yourself.',
     '(6) When a step is done, add a Log line "- HH:MM <what happened>" under Log: at the end of the plan.',
     '(7) After a hand-off, read the plan first and carry on from the first step not ticked.',
