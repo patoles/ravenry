@@ -36,6 +36,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as cr from './checkerrunners.mjs';
 import * as assistants from './assistants.mjs';
+import * as guarded from './guarded.mjs';
 import { modelName } from './models.mjs';
 
 export const IDS = cr.IDS;
@@ -92,7 +93,8 @@ export const CLAUDE_NO_TOOLS = cr.CLAUDE_NO_TOOLS;
  * One turn's command on `k`: { argv, env, cwd, files: [[path, text]], sandbox:
  * 'ravenry' | 'own', format, promptArg, sandboxFiles, sandboxDirs }.
  * `o`: { bin, dir (the lead's folder), model, session (to resume, else
- * null), newSession (Claude Code's first turn), system, prompt, minutes, env }.
+ * null), newSession (Claude Code's first turn), system, prompt, minutes, env,
+ * projects (the known projects' folders) }.
  */
 export function commandOf(k, o) {
   const { bin, dir, model, session, system } = o;
@@ -112,7 +114,7 @@ export function commandOf(k, o) {
   if (k === 'codex') {
     const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
       '-c', 'sandbox_mode="workspace-write"', '-c', `sandbox_workspace_write.writable_roots=[${JSON.stringify(dir)}]`, '-c', 'sandbox_workspace_write.network_access=true',
-      '-c', 'approval_policy="never"', '-c', 'web_search="live"', ...cr.CODEX_OFF.flatMap((f) => ['--disable', f]), ...(model ? ['-m', model] : [])];
+      '-c', 'approval_policy="never"', '-c', 'web_search="live"', ...guarded.codexArgs({ writable: [dir], projects: [...(o.projects || []), dir], home }), ...cr.CODEX_OFF.flatMap((f) => ['--disable', f]), ...(model ? ['-m', model] : [])];
     return {
       argv: session ? [bin, 'exec', 'resume', ...common, session, '-'] : [bin, 'exec', ...common, '-C', dir, '-'],
       env: { CMUX_CODEX_HOOKS_DISABLED: '1' }, cwd: dir, files: [], sandbox: 'own', format: 'codex', promptArg: false, sandboxFiles: [], sandboxDirs: [],
@@ -171,6 +173,9 @@ export function capsOf(k, c, { sandboxed = c.sandbox === 'ravenry' } = {}) {
       if (argv[i] !== '-c') continue;
       const [key, ...rest] = argv[i + 1].split('=');
       const v = rest.join('=');
+      // Its permission profile, a long table of folders: said as what it closes.
+      if (key === 'default_permissions') continue;
+      if (key.startsWith('permissions.')) { out.add('set:reading Photos, Mail and the other places macOS guards=off'); continue; }
       if (key === 'web_search') { if (v !== '"disabled"') out.add('tool:web_search'); }
       else if (key === 'sandbox_workspace_write.network_access') { if (v === 'true') out.add('tool:network'); }
       else out.add(`set:${key}=${v}`);
@@ -273,7 +278,26 @@ export function readLine(format, e, acc) {
     if (e.type === 'error') { acc.error = String((e.error && (e.error.data && e.error.data.message || e.error.message || e.error.name)) || 'It ended with an error').slice(0, 400); return true; }
     return false;
   }
-  // Antigravity CLI: its stream's fields are not documented; the usual names.
+  // Antigravity CLI: each line { event, <event>: {...} }, the reply in an agent_response step's text_delta, whole in
+  // the result (measured, agy 1.5.14, 2027-01-02).
+  if (typeof e.event === 'string') {
+    const x = e[e.event] || {};
+    if (e.conversation_id || x.conversation_id) acc.session = String(e.conversation_id || x.conversation_id);
+    if (typeof x.model === 'string') acc.model = x.model;
+    if (e.event === 'step_update' && x.step_type === 'agent_response' && typeof x.text_delta === 'string') {
+      acc.steps = acc.steps || new Map();
+      acc.steps.set(x.step_index, (acc.steps.get(x.step_index) || '') + x.text_delta);
+      acc.parts = [...acc.steps.values()].map((s) => s.trim()).filter(Boolean);
+      return true;
+    }
+    if (e.event === 'result') {
+      if (x.status && x.status !== 'SUCCESS') acc.error = String((x.error && x.error.message) || x.error || x.response || 'It ended with an error').slice(0, 400);
+      else if (typeof x.response === 'string' && x.response.trim()) acc.text = x.response.trim();
+      return true;
+    }
+    return false;
+  }
+  // Another version's: the usual names.
   const sid = e.session_id || e.sessionId || e.conversation_id || e.conversationId;
   if (sid) acc.session = String(sid);
   if (typeof e.model === 'string') acc.model = e.model;

@@ -13,6 +13,11 @@
 // sentence (POST /api/plan/draft, newProject): the hub makes the project as Talk's Make the project does, then drafts
 // the plan in it. A refusal makes nothing and is said in the strip; a draft that fails after the project was made
 // leaves it made, picked in the menu as a project there is.
+//
+// A plan left unfinished in the project picked shows right here, with its title (2027-01-02: a newcomer was sent to
+// another page to finish or discard one): Open this plan shows its steps and Start, Start over throws it away and
+// drafts the sentence typed. Nothing else throws it away: Cancel does for the plan this sheet drafted itself, and
+// closing any other way (Esc, a session opened from a notice) keeps it.
 
 import AppKit
 
@@ -58,6 +63,10 @@ final class NewWorkSheet: Box {
     private var draft: [String: Any]?
     /// The draft is this sheet's (it started it): Cancel throws it away.
     private var mine = false
+    /// The unfinished plan the project picked has already, shown with its two buttons while the sentence is written.
+    private var left: [String: Any]?
+    /// Cancel pressed: a draft asked for and not answered yet goes as it comes.
+    private var cancelled = false
     private var phase = "write"
     private var timer: Timer?
     private var error: String?
@@ -139,6 +148,7 @@ final class NewWorkSheet: Box {
     func start() {
         draw()
         window?.makeFirstResponder(sentence)
+        lookForLeft()
     }
 
     /// The sentence typed, for the self-test.
@@ -147,6 +157,7 @@ final class NewWorkSheet: Box {
     /// For the self-test: the In menu, the name's field and its folder line as drawn.
     var inMenu: NSPopUpButton { projects }
     var nameField: DeskField { npName }
+    var sentenceField: DeskField { sentence }
     var folderLine: String? { npDirLabel?.stringValue }
 
     /// A project's name from the sentence: its first words before the verb, as a person would name it ("The garden
@@ -195,6 +206,7 @@ final class NewWorkSheet: Box {
             _ = projects.selectItem(withTag: -2)
             if !npEdited { npName.stringValue = NewWorkSheet.name(from: sentence.stringValue) }
             error = nil
+            left = nil
             draw()
             window?.makeFirstResponder(npName)
             npName.currentEditor()?.selectedRange = NSRange(location: (npName.stringValue as NSString).length, length: 0)
@@ -203,6 +215,7 @@ final class NewWorkSheet: Box {
             npRefused = nil
             draw()
         }
+        lookForLeft()
     }
 
     /// The folder line follows the name; a refusal goes once the name or the folder changed.
@@ -263,11 +276,19 @@ final class NewWorkSheet: Box {
             let inner = max(320, min(820, bounds.width - 80) - 72)
             rows.append(hstack([npStrip(width: min(530, inner - indent)), spring()], spacing: 0, insets: NSEdgeInsets(top: 0, left: indent, bottom: 0, right: 0)))
         }
+        // Its words whole, on as many lines as they take, the dot beside the first.
+        func said(_ key: String) -> NSView {
+            let dot = vstack([DK.dot("work")], spacing: 0, insets: NSEdgeInsets(top: 5, left: 0, bottom: 0, right: 0))
+            dot.setContentHuggingPriority(.required, for: .horizontal)
+            let row = hstack([dot, DK.text(t(key), 13.5, "tx2")], spacing: 10)
+            row.alignment = .top
+            return row
+        }
         switch phase {
         case "write":
-            rows.append(hstack([DK.dot("work"), yields(label(t("newWork.how"), Fonts.pt(13.5), "tx2"))], spacing: 10))
+            rows.append(left.map(leftCard) ?? said("newWork.how"))
         case "drafting":
-            rows.append(hstack([DK.dot("work"), yields(label(t(newMode ? "newWork.making" : "newWork.drafting"), Fonts.pt(13.5), "tx2"))], spacing: 10))
+            rows.append(said(newMode ? "newWork.making" : "newWork.drafting"))
         default:
             if let d = draft { rows += draftRows(d) }
         }
@@ -275,7 +296,7 @@ final class NewWorkSheet: Box {
         let cancel = DK.button(t("newWork.cancel")) { [weak self] in self?.cancel() }
         buttons["cancel"] = cancel
         var foot: [NSView?] = [spring(), cancel]
-        if phase == "write" {
+        if phase == "write", left == nil {
             let go = DK.button(t("newWork.draft"), .primary) { [weak self] in self?.draftIt() }
             buttons["draft"] = go
             foot.append(go)
@@ -298,6 +319,16 @@ final class NewWorkSheet: Box {
         self.foot.addSubview(h)
         NSLayoutConstraint.activate([h.leadingAnchor.constraint(equalTo: self.foot.leadingAnchor), h.trailingAnchor.constraint(equalTo: self.foot.trailingAnchor), h.centerYAnchor.constraint(equalTo: self.foot.centerYAnchor)])
         body.set(rows)
+    }
+
+    /// The unfinished plan: that there is one, its title (its sentence while it is still drafted), and the two ways on.
+    private func leftCard(_ d: [String: Any]) -> NSView {
+        let title = [d["title"], d["goal"]].compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+        let open = DK.button(t("newWork.openPlan"), .primary, big: false) { [weak self] in self?.openLeft() }
+        let over = DK.button(t("newWork.startOver"), .normal, big: false) { [weak self] in self?.startOver() }
+        buttons["openPlan"] = open
+        buttons["startOver"] = over
+        return DK.card([DK.text(t(NewWorkSheet.busy(d) ? "newWork.leftBusy" : "newWork.left"), 13.5, "tx2"), DK.text(title, 17, "tx", .semibold), buttonRow([open, over], spacing: 8)], spacing: 10, fill: "card", ring: nil, radius: 12, pad: 14)
     }
 
     private func draftRows(_ d: [String: Any]) -> [NSView] {
@@ -331,19 +362,87 @@ final class NewWorkSheet: Box {
 
     // MARK: the planner
 
+    private static func busy(_ d: [String: Any]) -> Bool { d["busy"] != nil && !(d["busy"] is NSNull) && (d["busy"] as? Bool ?? true) }
+    private func draftPath(_ pid: String) -> String { "/api/plan/draft?projectId=\(pid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? pid)" }
+
+    /// Drawn again with the caret left where the person is typing.
+    private func redraw() {
+        let box = [sentence, npName].first { $0.currentEditor() != nil }
+        let sel = box?.currentEditor()?.selectedRange
+        draw()
+        if let box, box.isEditable {
+            window?.makeFirstResponder(box)
+            if let sel, let ed = box.currentEditor(), NSMaxRange(sel) <= (ed.string as NSString).length { ed.selectedRange = sel }
+        }
+    }
+
+    /// Whether the project picked has an unfinished plan: being drafted, or with steps not started (the hub's own rule).
+    private func lookForLeft() {
+        timer?.invalidate()
+        guard phase == "write", superview != nil else { return }
+        guard let pid = project else { takeLeft(nil); return }
+        hub.get(draftPath(pid)) { [weak self] code, j in
+            guard let self, self.phase == "write", self.project == pid, code == 200 else { return }
+            self.takeLeft(j["draft"] as? [String: Any])
+        }
+    }
+    private func takeLeft(_ d: [String: Any]?) {
+        let d = d.flatMap { NewWorkSheet.busy($0) || !($0["steps"] as? [Any] ?? []).isEmpty ? $0 : nil }
+        func sig(_ d: [String: Any]?) -> String { d.map { "\($0["id"] as? String ?? "") \(NewWorkSheet.busy($0)) \($0["title"] as? String ?? "")" } ?? "" }
+        let changed = sig(d) != sig(left)
+        left = d
+        if changed { log.append("unfinished plan: \(d.map { $0["title"] as? String ?? "being drafted" } ?? "none")"); error = nil; redraw() }
+        // Still being drafted: its title once it has one.
+        if let d, NewWorkSheet.busy(d) { timer?.invalidate(); timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in self?.lookForLeft() } }
+    }
+
+    /// Open this plan: its steps, its questions and Start, here; the box says the sentence it was drafted from.
+    private func openLeft() {
+        guard let d = left else { return }
+        log.append("open the unfinished plan \(d["id"] as? String ?? "")")
+        left = nil
+        mine = false
+        error = nil
+        if let g = d["goal"] as? String, !g.isEmpty { sentence.stringValue = g }
+        phase = "drafting"
+        draw()
+        poll()
+        read()
+    }
+
+    /// Start over: the unfinished plan is thrown away, and the sentence typed is drafted in its place.
+    private func startOver() {
+        guard let d = left else { return }
+        let goal = sentence.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !goal.isEmpty else { error = t("newWork.noSentence"); draw(); window?.makeFirstResponder(sentence); return }
+        ask(goal, over: d["id"] as? String)
+    }
+
     private func draftIt() {
         let goal = sentence.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         if newMode { makeAndDraft(goal); return }
-        guard let pid = project else { error = t("newWork.noProject"); draw(); return }
+        guard project != nil else { error = t("newWork.noProject"); draw(); return }
         guard !goal.isEmpty else { error = t("newWork.noSentence"); draw(); return }
-        // A draft the person is making in the plan page is never thrown away from here.
-        if (hub.state?.project(pid)?.raw["planDraft"] as? [String: Any]) != nil { error = t("newWork.draftOpen"); draw(); return }
+        // Return with an unfinished plan shown: its two buttons are the way on.
+        if left != nil { return }
+        ask(goal, over: nil)
+    }
+
+    /// The plan drafted from `goal`; `over`: the unfinished plan the person threw away for it. The hub never writes over
+    /// one it was not told of: it answers with that plan, shown here.
+    private func ask(_ goal: String, over: String?) {
+        guard let pid = project else { return }
         error = nil
+        timer?.invalidate()
         phase = "drafting"
         draw()
-        log.append("draft \(pid): \(goal)")
-        hub.post("/api/plan/draft", ["projectId": pid, "goal": goal]) { [weak self] code, j in
-            guard let self else { return }
+        log.append("draft \(pid): \(goal)\(over == nil ? "" : " (over the unfinished one)")")
+        var body: [String: Any] = ["projectId": pid, "goal": goal]
+        if let over { body["over"] = over }
+        hub.post("/api/plan/draft", body) { [self] code, j in
+            if cancelled { if code == 200 { discard(pid) }; return }
+            if code == 200 { left = nil }
+            if code != 200, j["code"] as? String == "unfinished", let d = j["draft"] as? [String: Any] { self.phase = "write"; self.left = nil; self.takeLeft(d); return }
             if code != 200 { self.phase = "write"; self.error = j["error"] as? String ?? "\(code)"; self.draw(); return }
             self.mine = true
             self.poll()
@@ -363,8 +462,8 @@ final class NewWorkSheet: Box {
         var np: [String: Any] = ["name": name]
         if let p = npParent { np["parentFolder"] = p }
         log.append("make \(name) in \(npFolder()): \(goal)")
-        hub.post("/api/plan/draft", ["goal": goal, "newProject": np]) { [weak self] code, j in
-            guard let self else { return }
+        hub.post("/api/plan/draft", ["goal": goal, "newProject": np]) { [self] code, j in
+            if cancelled { if code == 200, let id = (j["made"] as? [String: Any])?["id"] as? String { discard(id) }; return }
             if let m = j["made"] as? [String: Any], let id = m["id"] as? String {
                 // Made: from now on a project there is, picked in the menu (before its line and New project...).
                 self.made = m
@@ -394,16 +493,16 @@ final class NewWorkSheet: Box {
 
     private func poll() {
         timer?.invalidate()
+        guard superview != nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.read() }
     }
 
     private func read() {
         guard let pid = project else { return }
-        hub.get("/api/plan/draft?projectId=\(pid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? pid)") { [weak self] code, j in
-            guard let self else { return }
+        hub.get(draftPath(pid)) { [weak self] code, j in
+            guard let self, self.phase == "drafting" else { return }
             guard code == 200, let d = j["draft"] as? [String: Any] else { return }
-            let busy = d["busy"] != nil && !(d["busy"] is NSNull) && (d["busy"] as? Bool ?? true)
-            if busy { return }
+            if NewWorkSheet.busy(d) { return }
             self.timer?.invalidate()
             self.draft = d
             if let e = d["error"] as? String, !e.isEmpty { self.error = e } else { self.error = nil }
@@ -447,10 +546,21 @@ final class NewWorkSheet: Box {
         }
     }
 
+    private func discard(_ pid: String) { hub.post("/api/plan/discard", ["projectId": pid]) { _, _ in } }
+
+    /// Cancel: the plan this sheet drafted goes with it; one that was there before stays.
     func cancel() {
         timer?.invalidate()
-        if mine, let pid = project { hub.post("/api/plan/discard", ["projectId": pid]) { _, _ in } }
+        cancelled = true
+        if mine, let pid = project { discard(pid) }
         log.append("cancel")
+        onClose?()
+    }
+
+    /// Esc: closed, its plan kept; New work shows it again.
+    func close() {
+        timer?.invalidate()
+        log.append("closed")
         onClose?()
     }
 

@@ -256,6 +256,7 @@ const HOW = [
   '- done: a condition that proves the work is finished, checkable with a command result, a number or a screenshot the session looks at. Write the condition, like "GestureTests pass in the editor, and a screenshot shows the trail".',
   '- branch: a question the work itself will answer, with 2 or 3 arms, each {if: the outcome, then: what to do}. Only when the outcome really changes what comes next.',
   '- gate: the session stops and asks the user, with 2 short choices (like "Ship it" and "Not yet"). Use a gate before anything they would want to see or approve first.',
+  'Words of a gate or a question: one short question in plain words that someone who has not followed the work can answer; technical details (a branch, a command, a file) go in the gate\'s detail, never in the question; each answer a few plain words.',
   'Keep it short: 3 to 10 steps, each one line. At least one done step whose condition can be checked.',
   'The user\'s rules: add a gate for each rule below that this plan would cross, with that rule\'s id in "rule" (for example a rule asking for a picture before building anything visual, or for their call before a deploy, a push or an install). Only rules that apply to this plan; never a gate for a rule that has nothing to do with it.',
   'Questions: at most two, and only where a wrong guess would change the steps. When their words leave such a choice open (they name two options without picking one, or a detail the steps depend on is missing), ask it here, with 2 or 3 short answers, instead of choosing for them or turning it into a gate; draft the steps for the answer you think likelier. Ask nothing when the goal is clear enough.',
@@ -334,10 +335,11 @@ export function codexPrompt(prompt, files = []) {
 }
 
 async function callCodex(cfg, prompt, { key, onChild, files = [] }) {
+  let child = null;
   const r = await asst.runCodex({
     prompt: codexPrompt(prompt, files), schema: SCHEMA, images: files.filter((f) => IMAGE_RE.test(f)),
     cwd: files.length ? EMPTY : DIR, timeoutMs: cfg.planTimeoutMs, settings: cfg.printSettings || {},
-    envExtra: { MC_PLAN_JOB: key || '1' }, onChild, stopped: () => stopped.has(key), what: 'plan', effort: PLAN_EFFORT,
+    envExtra: { MC_PLAN_JOB: key || '1' }, onChild: (c) => { child = c; if (onChild) onChild(c); }, stopped: () => stopped.has(child), what: 'plan', effort: PLAN_EFFORT,
   });
   const usage = r.usage ? { in: r.usage.in, out: r.usage.out, cost: null, model: r.model || null } : null;
   if (r.stopped) return { ok: false, error: 'Stopped.', stopped: true };
@@ -369,7 +371,7 @@ export function callModel(cfg, prompt, { key, onChild, files = [] } = {}) {
     child.stderr.on('data', (d) => { err += d; });
     child.on('error', (e) => finish({ ok: false, error: `Could not run ${path.basename(cmd)}: ${e.message}` }));
     child.on('close', (code, signal) => {
-      if (signal === 'SIGTERM' && stopped.has(key)) return finish({ ok: false, error: 'Stopped.' , stopped: true });
+      if (signal === 'SIGTERM' && stopped.has(child)) return finish({ ok: false, error: 'Stopped.' , stopped: true });
       let j = null;
       try { j = JSON.parse(out); } catch { /* not json */ }
       if (!j) return finish({ ok: false, error: `Claude stopped without an answer (exit ${code}${(err || out).trim() ? ': ' + (err || out).trim().split('\n').pop().slice(0, 160) : ''}).` });
@@ -427,7 +429,7 @@ export function discard(id) {
 export function stop(id) {
   const c = jobs.get(id);
   if (!c) return false;
-  stopped.add(id);
+  stopped.add(c);
   try { c.kill('SIGTERM'); } catch { /* gone */ }
   return true;
 }
@@ -455,20 +457,23 @@ async function run(d, what, prompt, ctx, apply) {
   save(d);
   const t0 = Date.now();
   const files = (ctx.refs || []).map((x) => x.path);
-  let r = await callModel(ctx.cfg, prompt, { key: d.projectId, onChild: (c) => jobs.set(d.projectId, c), files });
+  // Its own process: a plan started over runs beside the end of the one it replaced.
+  let child = null;
+  const onChild = (c) => { child = c; jobs.set(d.projectId, c); };
+  let r = await callModel(ctx.cfg, prompt, { key: d.projectId, onChild, files });
   let v = r.ok ? validateDraft(r.data, ctx.ruleMap) : null;
   const calls = [{ ms: Date.now() - t0, usage: r.usage || null }];
   logCall({ at: now(), what, project: d.projectId, ms: calls[0].ms, usage: r.usage || null, ok: !!(v && v.ok), error: r.ok ? (v.ok ? null : v.error) : r.error, ...(files.length ? { files: files.length } : {}) });
   // One more try when the answer did not check out, saying why.
-  if (r.ok && !v.ok && !stopped.has(d.projectId)) {
+  if (r.ok && !v.ok && !stopped.has(child)) {
     const t1 = Date.now();
-    r = await callModel(ctx.cfg, `${prompt}\n\nYour last answer was refused: ${v.error} Answer again.`, { key: d.projectId, onChild: (c) => jobs.set(d.projectId, c), files });
+    r = await callModel(ctx.cfg, `${prompt}\n\nYour last answer was refused: ${v.error} Answer again.`, { key: d.projectId, onChild, files });
     v = r.ok ? validateDraft(r.data, ctx.ruleMap) : null;
     calls.push({ ms: Date.now() - t1, usage: r.usage || null });
     logCall({ at: now(), what: what + ' (again)', project: d.projectId, ms: calls[1].ms, usage: r.usage || null, ok: !!(v && v.ok), error: r.ok ? (v.ok ? null : v.error) : r.error });
   }
-  jobs.delete(d.projectId);
-  const wasStopped = stopped.delete(d.projectId);
+  if (jobs.get(d.projectId) === child) jobs.delete(d.projectId);
+  const wasStopped = stopped.delete(child);
   const cur = get(d.projectId);
   if (!cur || cur.id !== d.id) return; // discarded meanwhile
   cur.busy = null;
@@ -496,12 +501,21 @@ function guardBusy(d) {
   if (d && d.busy) { const e = new Error(`${busyWho(d.busy)} is still on the last change. Wait for it, or press Stop.`); e.status = 409; throw e; }
 }
 
-// The first draft, from the goal sentence (or from the user's own words).
-export function start(project, brief, { goal, own, files }, cfg) {
+/** A project's unfinished plan: one being drafted, or with steps not started yet. One that failed with nothing is none. */
+export function unfinished(id) {
+  const d = get(id);
+  return d && (d.busy || d.steps.length) ? d : null;
+}
+
+// The first draft, from the goal sentence (or from the user's own words). An unfinished plan is never written over:
+// `over`, its id, says the person pressed Start over on it.
+export function start(project, brief, { goal, own, files, over }, cfg) {
   const words = oneLine(own || goal);
   if (!words) { const e = new Error(own ? 'Write the plan first.' : 'Say what you want done first.'); e.status = 400; throw e; }
-  guardBusy(get(project.id));
+  const left = unfinished(project.id);
+  if (left && left.id !== over) { const e = new Error(left.busy ? `${busyWho(left.busy)} is still on the last change. Wait for it, or press Stop.` : `This project has an unfinished plan${left.title ? `, "${left.title}"` : ''}. Open it or start over.`); e.status = 409; e.code = 'unfinished'; throw e; }
   const attached = inboxFiles(project, files);
+  if (left) discard(project.id);
   const d = { id: Math.random().toString(36).slice(2, 10), projectId: project.id, mode: own ? 'own' : 'new', goal: words, title: null, thread: [], steps: [], questions: [], marks: {}, refs: [], busy: null, error: null, calls: [], createdAt: now() };
   const chips = addRefs(d, attached, words, own ? 'with the plan they wrote' : 'with what they want done');
   d.thread.push({ who: 'you', text: words, ...(chips.length ? { files: chips } : {}), at: now() });

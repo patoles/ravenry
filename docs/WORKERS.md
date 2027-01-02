@@ -486,8 +486,8 @@ permission A from step 1.
   "Question 1 of 2" then "Question 2 of 2"; the runner keeps the answers and
   sends them together once every question has one, as its terminal does.
   The card is today's ask card with its own lead (as permission A): "Claude
-  Code asks" in purple, each option with what it means, "Or answer in your
-  own words", "Its own question. Claude Code reads your answer as if you
+  Code asks" in purple, each option with what it means, "Something else?
+  Type it here", "Its own question. Claude Code reads your answer as if you
   typed it in its terminal." The alert's buttons are its options. Not
   answered (decline), its reason goes back as the deny's message. A
   question that takes several answers (`multiSelect`) takes one option, or

@@ -867,12 +867,17 @@ final class PickerView: Box, BackLinked {
         circ.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([circ.leadingAnchor.constraint(equalTo: ring.leadingAnchor, constant: 2), circ.trailingAnchor.constraint(equalTo: ring.trailingAnchor, constant: -2),
                                      circ.topAnchor.constraint(equalTo: ring.topAnchor), circ.bottomAnchor.constraint(equalTo: ring.bottomAnchor)])
-        let fbox = Box(fill: Well.fill, radius: Well.radius)
-        fbox.wellOnFocus = true
+        // Its own words (OwnWords), as on the cards.
+        let fbox = Box()
+        fbox.ownWordsOnFocus = true
+        OwnWords.dress(fbox, typing: false)
+        let pen = OwnWordsPencil()
+        fbox.addSubview(pen)
         fbox.translatesAutoresizingMaskIntoConstraints = false
         extra.translatesAutoresizingMaskIntoConstraints = false
         fbox.addSubview(extra)
-        NSLayoutConstraint.activate([fbox.heightAnchor.constraint(equalToConstant: Well.height), extra.leadingAnchor.constraint(equalTo: fbox.leadingAnchor, constant: Well.side),
+        NSLayoutConstraint.activate([fbox.heightAnchor.constraint(equalToConstant: OwnWords.height), extra.leadingAnchor.constraint(equalTo: fbox.leadingAnchor, constant: OwnWords.lead - 2),
+                                     pen.leadingAnchor.constraint(equalTo: fbox.leadingAnchor, constant: OwnWords.side), pen.centerYAnchor.constraint(equalTo: fbox.centerYAnchor),
                                      extra.trailingAnchor.constraint(equalTo: fbox.trailingAnchor, constant: -Well.side), extra.centerYAnchor.constraint(equalTo: fbox.centerYAnchor)])
         fbox.setContentHuggingPriority(.init(1), for: .horizontal)
         let none = RButton(t("pick.none"), .ghost, small: false) { [weak self] in self?.send(decline: true) }
@@ -897,10 +902,10 @@ final class PickerView: Box, BackLinked {
         f.ring.fill = circling ? "amber-t" : nil
         // Mid-sentence: the hub's whoMid ("the agent"), never who ("The agent").
         let who = words["whoMid"] as? String ?? "the agent"
-        // Nothing picked: the words answer the pick on their own (the cards' "Or answer in your own words"); a picture
+        // Nothing picked: the words answer the pick on their own (the cards' "Something else? Type it here"); a picture
         // picked: anything else, its note.
         let ph = picked == nil ? t("checkpoint.ownWords") : t("pick.anythingElse", ["who": who])
-        extra.placeholderAttributedString = NSAttributedString(string: ph, attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx3")])
+        extra.placeholderAttributedString = OwnWords.placeholder(ph, Fonts.pt(12.5))
         extra.setAccessibilityLabel(ph)
         extra.textColor = Design.color("tx")
         f.none.isEnabled = open && !busy

@@ -25,4 +25,5 @@ export const CIRCLE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="non
 // A drive: the agent would type.
 export const KEYS16 = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="3.5" width="13" height="9" rx="1.6"/><path d="M4 6.3h.01M6.3 6.3h.01M8.6 6.3h.01M10.9 6.3h.01M4.6 9.6h6.8" stroke-linecap="round" stroke-width="1.6"/></svg>';
 // A worker's own request: its shield (the permission picture A).
+export const PENCIL = '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 3.5l3 3L7 16H4v-3z"/></svg>';
 export const SHIELD16 = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.8l6 2.4v4.3c0 3.8-2.6 6.4-6 7.7-3.4-1.3-6-3.9-6-7.7V5.2z"/></svg>';

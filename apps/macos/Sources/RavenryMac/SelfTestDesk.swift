@@ -489,7 +489,7 @@ extension SelfTestBoard {
         d.main.reflectScrolledClipView(d.main.contentView)
         // The question: its suggested answers as buttons, a field for words; Open its chat only a link.
         check("desk_chat_card_answers", d.buttons["chat:\(jump):0"]?.title == "Keep coyote time at 120 ms" && d.buttons["chat:\(jump):1"]?.title == "Try 90 ms in the next build"
-              && d.fields["chat:\(jump)"]?.placeholderString == t("pdesk.sayInWords") && d.buttons["chat:\(jump)"]?.kind == .link,
+              && d.fields["chat:\(jump)"]?.placeholderString == "Something else? Type it here" && d.buttons["chat:\(jump)"]?.kind == .link,
               "\(d.buttons.filter { $0.key.hasPrefix("chat:\(jump)") }.map { "\($0.key)=\($0.value.title) \($0.value.kind)" }.sorted()) field \(d.fields["chat:\(jump)"]?.placeholderString ?? "none")")
         // The dialog: its own lines, its options as buttons, no field (its options are known).
         check("desk_dialog_card_options", d.buttons["chat:\(site):0"]?.title == "Yes" && d.buttons["chat:\(site):2"] != nil && d.fields["chat:\(site)"] == nil && findLabel(d.main) { $0.hasPrefix("Bash command\nnpm install") }

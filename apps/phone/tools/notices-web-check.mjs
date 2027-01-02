@@ -239,7 +239,9 @@ try {
   // ------------------------------------------------------------ a nudge under its box
   const box = await p.evaluate(() => { const f = document.querySelector('#dk form.dk-say'); if (!f) return null; f.scrollIntoView({ block: 'center' }); return f.dataset.dkKey || 'form'; });
   if (box) {
-    await p.tap('#dk form.dk-say button[type="submit"]');
+    // Return with nothing in it: a question's box has no arrow until there are words.
+    await p.tap('#dk form.dk-say textarea');
+    await p.keyboard.press('Enter');
     const nudge = await until(() => p.evaluate(() => { const u = document.querySelector('#dk form.dk-say + .nt-under.bad'); return u ? u.innerText.trim() : null; }), 4000);
     check('nudge_under_its_box', !!nudge, String(nudge));
     await p.type('#dk form.dk-say textarea', 'x');

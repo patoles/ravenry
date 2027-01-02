@@ -96,7 +96,7 @@ const FORMS = [
   [/^The plan "([\s\S]*?)" in \S[\s\S]*? changed\. Read it again/, (m) => ({ said: say('sent.planChanged', { title: m[1] }), what: 'planChanged' })],
   // A new session's first words (server/create.mjs revive and the new project's, server/sessionstart.mjs plan).
   [/^Read \S[\s\S]*? \(Hand-off section first\) and continue\./, () => ({ said: say('sent.continued'), what: 'continued' })],
-  [/^Read \S[\s\S]*? and start on the first milestone\./, () => ({ said: say('sent.projectStarted'), what: 'projectStarted' })],
+  [/^Read \S[\s\S]*?(?: and start on the first milestone\.| and look through this project\.|, write its first milestone from the goal )/, () => ({ said: say('sent.projectStarted'), what: 'projectStarted' })],
   // A review comment (server/worktrees.mjs commentText, server/reviews.mjs sendText): the person's comment.
   [/^Review comment (?:rc[a-z2-7]+ )?on \S[\s\S]*?: ([\s\S]*?)(?: \(reply with: ravenry review reply \S+ "\.\.\."\))?$/, (m) => ({ said: m[1], what: 'review' })],
   // A pane's last seconds sent as a picture (POST /api/desk/filmstrip).

@@ -76,6 +76,8 @@ enum Design {
     static let tx2 = pair("tx2", dark: rgb(0xA1A1A8), light: rgb(0x5F5F66))
     static let tx3 = pair("tx3", dark: rgb(0x8E8E93), light: rgb(0x6B6B70))
     static let work = pair("work", dark: rgb(0x0A84FF), light: rgb(0x2F6FEB))
+    /// The box a question is answered in, in the person's own words (OwnWords): lighter than its card.
+    static let ownWords = pair("own-words", dark: rgb(0x2B2B30), light: rgb(0xFFFFFF))
     static let hover = pair("sel", dark: rgb(0xFFFFFF, 0.09), light: rgb(0x000000, 0.06))
     /// --term-bg, and the terminal's foreground (the tab in front joins
     /// its terminal: .tab.on).

@@ -148,6 +148,13 @@ person never needs to come back to your chat.
   card has a box for their own words, so an answer may be words you did
   not offer (` + "`--text`" + ` asks for words). Branch on that output, and
   read words as their answer.
+- **Ask one short question in plain words,** that someone who has not
+  followed the work can answer; each answer is a few plain words. Never
+  put a branch, a command or a file name in the question: the lines after
+  the first are its details, shown smaller, and they go there:
+
+      ravenry ask --wait $'Add the new tilt to the game now?\nMerges feat/tilt into main, 3 commits.' --option "Add it" --option "Not yet"
+
 - **Say which you recommend.** When you have a view, mark it, with why in
   one line: ` + "`--recommended B --because \"It never names a chord wrong\"`" + `
   (B is the second ` + "`--option`" + `; a number or the option's text works too).

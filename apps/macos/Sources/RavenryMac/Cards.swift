@@ -243,19 +243,23 @@ final class SendField: Box, NSTextFieldDelegate {
     var allowEmpty = false
     /// `lines` past 1: words said to the agent (an ask's or a pick's words, why not, something else), which keep their
     /// lines and grow the field to that many (GrowField); Shift or Option+Return starts a new line there, Return sends.
-    init(_ placeholder: String, text: String, button: Bool = true, lines: Int = 1) {
+    /// `own`: under a question's answers, for the person's own words (OwnWords): its look, its arrow only with words.
+    private let ownGo: DeskSendButton?
+    init(_ placeholder: String, text: String, button: Bool = true, lines: Int = 1, own: Bool = false) {
+        ownGo = own ? DeskSendButton(own: true) : nil
         field = lines > 1 ? GrowField(string: "") : NSTextField(string: "")
         go = RButton(t("checkpoint.send"), .icon, small: true, icon: "send")
         super.init(fill: Well.fill, radius: Well.radius)
-        wellOnFocus = true
+        if own { ownWordsOnFocus = true; OwnWords.dress(self, typing: false) } else { wellOnFocus = true }
         translatesAutoresizingMaskIntoConstraints = false
         field.stringValue = text
+        ownGo?.has = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = Fonts.pt(12.5)
         field.textColor = Design.color("tx")
-        field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx3")])
+        field.placeholderAttributedString = own ? OwnWords.placeholder(placeholder, Fonts.pt(12.5)) : NSAttributedString(string: placeholder, attributes: [.font: Fonts.pt(12.5), .foregroundColor: Design.color("tx3")])
         field.setAccessibilityLabel(placeholder)
         field.delegate = self
         if let g = field as? GrowField {
@@ -269,7 +273,9 @@ final class SendField: Box, NSTextFieldDelegate {
         field.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         go.refusesFirstResponder = true
         go.run = { [weak self] in self?.send() }
-        let s = hstack([field, button ? go : nil], spacing: 6, insets: NSEdgeInsets(top: 4, left: Well.side, bottom: 4, right: button ? 7 : Well.side))
+        ownGo?.onSend = { [weak self] in self?.send() }
+        let s = own ? hstack([OwnWordsPencil(), field, ownGo], spacing: 10, insets: NSEdgeInsets(top: 4, left: OwnWords.side, bottom: 4, right: 8))
+            : hstack([field, button ? go : nil], spacing: 6, insets: NSEdgeInsets(top: 4, left: Well.side, bottom: 4, right: button ? 7 : Well.side))
         s.alignment = .centerY
         s.translatesAutoresizingMaskIntoConstraints = false
         addSubview(s)
@@ -277,9 +283,10 @@ final class SendField: Box, NSTextFieldDelegate {
                                      s.centerYAnchor.constraint(equalTo: centerYAnchor)])
         if lines > 1 {
             // One line as tall as any card field; more, as tall as its words.
-            let one = heightAnchor.constraint(equalToConstant: Well.height)
+            let h = own ? OwnWords.height : Well.height
+            let one = heightAnchor.constraint(equalToConstant: h)
             one.priority = .defaultLow
-            NSLayoutConstraint.activate([one, heightAnchor.constraint(greaterThanOrEqualToConstant: Well.height), heightAnchor.constraint(greaterThanOrEqualTo: s.heightAnchor)])
+            NSLayoutConstraint.activate([one, heightAnchor.constraint(greaterThanOrEqualToConstant: h), heightAnchor.constraint(greaterThanOrEqualTo: s.heightAnchor)])
         } else { heightAnchor.constraint(equalToConstant: Well.height).isActive = true }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -288,7 +295,7 @@ final class SendField: Box, NSTextFieldDelegate {
         if v.isEmpty && !allowEmpty { if field.currentEditor() == nil { window?.makeFirstResponder(field) }; return }
         onSend?(v)
     }
-    func controlTextDidChange(_ n: Notification) { (field as? GrowField)?.wordsChanged(); onChange?(field.stringValue) }
+    func controlTextDidChange(_ n: Notification) { ownGo?.has = !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty; (field as? GrowField)?.wordsChanged(); onChange?(field.stringValue) }
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         // A new line in words that keep their lines (Shift or Option+Return, NewLine); Return sends.
         if field is GrowField, NewLine.insert(sel, textView) { return true }
@@ -575,7 +582,7 @@ final class CheckpointCard: Box {
         }
         // Every daemon's ask takes the person's own words (free_text or not); a worker's own question only when it does.
         if cp["question"] == nil || cp["question"] is NSNull || (cp["free_text"] as? Bool ?? false) {
-            let f = SendField(t("checkpoint.ownWords"), text: u.draft, lines: 4)
+            let f = SendField(t(options.isEmpty ? "pdesk.typeAnswer" : "checkpoint.ownWords"), text: u.draft, lines: 4, own: true)
             f.onChange = { [weak self] s in self?.u.draft = s }
             f.onSend = { [weak self] s in self?.sendWords(s) }
             f.field.isEnabled = !u.busy
@@ -894,7 +901,7 @@ final class CheckpointCard: Box {
         opt(d["session"] is String ? 3 : 2, t("checkpoint.refuse"), nil, ["decline": true], true)
         rows.append(vstack(list, spacing: 6))
         // Mid-sentence: the hub's whoMid ("the agent"), never who ("The agent").
-        let f = SendField(t("checkpoint.tellElse", ["who": w["whoMid"] as? String ?? "the agent"]), text: u.reason, lines: 4)
+        let f = SendField(t("checkpoint.tellElse", ["who": w["whoMid"] as? String ?? "the agent"]), text: u.reason, lines: 4, own: true)
         f.onChange = { [weak self] s in self?.u.reason = s }
         f.onSend = { [weak self] s in self.map { $0.ctx.answer($0.id, ["decline": true, "reason": String(s.prefix(1000))]) } }
         sendField = f
@@ -960,7 +967,7 @@ final class CheckpointCard: Box {
         if vs.count % 2 == 0 { rows.append(hstack([open, spring()], spacing: 0)) }
         // Or none of them, in words: the ask card's own field and route (askRows), the words back to the agent in
         // place of a label, as an ask's free text comes back (ravenryd takes text on a pick).
-        let f = SendField(t("checkpoint.ownWords"), text: u.draft, lines: 4)
+        let f = SendField(t("checkpoint.ownWords"), text: u.draft, lines: 4, own: true)
         f.onChange = { [weak self] s in self?.u.draft = s }
         f.onSend = { [weak self] s in self?.sendWords(s) }
         f.field.isEnabled = !u.busy

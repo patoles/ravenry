@@ -525,6 +525,14 @@ const lb_ok = (x) => !!x && x.options.length === 0 && x.draft === null && x.wait
   check('at rest: Idle, idle for days past the hand-back hours', places.idle === 'idle,idle' && places.stale === 'stale,stale', JSON.stringify(places));
   check('its session back to the person: in Your calls, never under Idle too', places.back === 'you,you', places.back);
   check('a plan just made, its session starting: Working', places.starting === 'work,work', places.starting);
+  // Its worker's terminal open and quiet: Back to cards is on its row in Working alone, so the row stays (2027-01-02).
+  const streamAt = (stream) => {
+    const one = { ...D, words: {}, working: false, state: 'stale', since: before(3) };
+    const ps = [proj3([one], { state: 'idle' })], l = works.finish(works.build(ps), []);
+    l.find((w) => w.id === first.id).stream = stream;
+    return works.deskView(ps, l, [], { now: T0, settings: { handbackHours: 36 } }).plans[first.id];
+  };
+  check('a worker in its terminal, at rest: Working; on cards or stopped: Idle', streamAt({ drive: 'terminal' }) === 'work' && streamAt({ drive: 'cards' }) === 'idle' && streamAt({ drive: 'terminal', died: true }) === 'idle', `${streamAt({ drive: 'terminal' })} ${streamAt({ drive: 'cards' })}`);
   // No live session in the project: its own row, as before.
   l3 = works.finish(works.build([proj3([{ ...D, live: false, state: 'none', working: false }])]), []);
   const pu3 = l3.find((w) => w.title === 'Power-ups');

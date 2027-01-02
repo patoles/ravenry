@@ -295,7 +295,7 @@ extension SelfTestBoard {
     /// Every box words are typed in under `root` is the Desk's one box (Well, 2026-12-01): its nearest box radius 12,
     /// no ring, the window's fill, 46 high at least, a one-line field centred in it (an area's words at its top); given
     /// the keyboard, lighter and no box over it ringed; after, its fill back (a secret's too: leaving it keeps what was
-    /// typed). The keyboard goes back where it was. A picture of the window with the first box lit: well-<place>.png.
+    /// typed). A question's box for the person's own words is checked for its own look. The keyboard goes back where it was. A picture of the window with the first box lit: well-<place>.png.
     func wellSweep(_ root: NSView, _ place: String, min: Int = 1) {
         window.contentView?.layoutSubtreeIfNeeded()
         settle(0.2)
@@ -317,6 +317,19 @@ extension SelfTestBoard {
             let br = box.convert(box.bounds, to: nil), fr = f.convert(f.bounds, to: nil)
             // An area (a page's several lines) starts its words at its top, 13 in, as the well does past one line.
             let oneLine = fr.height < 30 && (box as? FieldBox)?.area != true
+            // A question's box for the person's own words has its own look (ownWordsLook), at rest and typed in.
+            if box.ring == "tx2" {
+                var off = ownWordsLook(box, nil, typing: false, words: !f.stringValue.isEmpty)
+                window.makeFirstResponder(f)
+                settle(0.15)
+                off += ownWordsLook(box, nil, typing: true, words: !f.stringValue.isEmpty)
+                window.makeFirstResponder(nil)
+                settle(0.15)
+                if box.ring != "tx2" { off.append("still lit") }
+                if br.height < 47.5 || (oneLine && abs(fr.midY - br.midY) > 1.5) { off.append("\(Int(br.width))x\(br.height) off-centre \(fr.midY - br.midY)") }
+                if !off.isEmpty { bad.append("\(name): \(off.joined(separator: ", "))") }
+                continue
+            }
             if box.radius != 12 || box.ring != nil || box.fill != "win" || br.height < 45.5 || (oneLine && abs(fr.midY - br.midY) > 1.5) {
                 bad.append("\(name): \(type(of: box)) radius \(box.radius) ring \(box.ring ?? "none") fill \(box.fill ?? "none") \(Int(br.width))x\(br.height) off-centre \(fr.midY - br.midY)")
                 continue

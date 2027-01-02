@@ -31,6 +31,47 @@ function trimLines(text) {
   return String(text || '').replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/, ''));
 }
 
+// The frame Claude Code draws down the left of a question ("│ Which one?"): chrome, never its words. A line inside a
+// whole box loses its right side too.
+const FRAME = /^\s*[│┃▎▏▍▌⎸❘|](?:\s|$)/;
+function unframed(l) {
+  if (!FRAME.test(l)) return l;
+  const s = l.replace(/^(\s*)[│┃▎▏▍▌⎸❘|]/, '$1');
+  return /^\s*[│┃]/.test(l) ? s.replace(/\s*[│┃]\s*$/, '') : s;
+}
+// The line over an AskUserQuestion, right under its rule: " ☐ Board size", its tabs, or "Ask · Board size".
+const ASK_HEAD = /^\s*(?:(?:[←<]\s+)?[☐☒☑✔]\s+\S|Ask\s+·\s+\S)/;
+const OPTION = /^\s*(❯)?\s*(\d+)\.\s+(.+?)\s*$/;
+
+// What a dialog asks, whole: { text, from, to } (the lines it takes in `lines`), or null. `end`: the line of its keys.
+// Its last line alone was read before: a question the terminal wraps lost its start (2027-01-02).
+function askedIn(lines, end, top) {
+  const near = (i) => i >= Math.max(0, end - 60);
+  const join = (from, to) => {
+    const text = lines.slice(from, to + 1).map((l) => unframed(l).trim()).filter(Boolean).join(' ');
+    return text ? { text, from, to } : null;
+  };
+  // The line that ends on a question mark nearest the options, as before.
+  let q = -1;
+  for (let i = end; i >= top; i--) if (/\?\s*$/.test(unframed(lines[i])) && !OPTION.test(unframed(lines[i]))) { q = i; break; }
+  // An AskUserQuestion: everything between its head and its first option.
+  let head = -1;
+  for (let i = end; i > 0 && near(i); i--) if (ASK_HEAD.test(lines[i]) && RULE.test(lines[i - 1])) { head = i; break; }
+  let first = -1;
+  if (head >= 0) for (let i = head + 1; i < end; i++) if (OPTION.test(unframed(lines[i]))) { first = i; break; }
+  // Framed: the whole frame, its empty lines too.
+  let at = q;
+  if (head >= 0 && first > 0) { at = -1; for (let i = head + 1; i < first; i++) if (FRAME.test(lines[i])) at = i; if (at < 0) at = q > head && q < first ? q : first - 1; }
+  if (at >= 0 && FRAME.test(lines[at])) {
+    let a = at, b = at;
+    while (near(a - 1) && a > 0 && FRAME.test(lines[a - 1]) && !OPTION.test(unframed(lines[a - 1]))) a--;
+    while (b + 1 < end && FRAME.test(lines[b + 1]) && !OPTION.test(unframed(lines[b + 1]))) b++;
+    return join(a, b);
+  }
+  if (head >= 0 && first > 0) return join(head + 1, at);
+  return q >= 0 ? join(q, q) : null;
+}
+
 // Finds the prompt box "────\n❯ text\n────" nearest the bottom.
 function findBox(lines) {
   for (let b = lines.length - 1; b > 0; b--) {
@@ -111,10 +152,18 @@ export function parseScreen(text) {
   // Dialog: a question or permission prompt is open.
   // A dialog replaces the prompt box, so hints above a live box are history.
   if (dialogAt >= 0 && (!box || dialogAt > box.bottom)) {
-    const zone = lines.slice(Math.max(0, dialogAt - 16), dialogAt + 1);
+    const top = Math.max(0, dialogAt - 16);
+    const asked = askedIn(lines, dialogAt, top);
+    // From the question on, when it is higher than that: its first options are under it. Its own lines as one.
+    const start = asked ? Math.min(top, asked.from) : top;
+    const zone = [];
+    for (let i = start; i <= dialogAt; i++) {
+      if (asked && i === asked.from) zone.push(asked.text);
+      else if (!asked || i < asked.from || i > asked.to) zone.push(unframed(lines[i]));
+    }
     const options = [];
     for (const l of zone) {
-      const m = l.match(/^\s*(❯)?\s*(\d+)\.\s+(.+?)\s*$/);
+      const m = l === (asked && asked.text) ? null : l.match(OPTION);
       if (m) options.push({ n: Number(m[2]), label: m[3], selected: !!m[1] });
     }
     // Trust dialog uses unnumbered choices.
@@ -124,8 +173,7 @@ export function parseScreen(text) {
         if (m) options.push({ n: options.length + 1, label: m[2].trim(), selected: !!m[1] });
       });
     }
-    const qLine = [...zone].reverse().find((l) => /\?\s*$/.test(l.trim()) && !/^\s*❯?\s*\d+\./.test(l));
-    out.dialog = { question: qLine ? qLine.trim() : null, options, lines: zone.filter((l) => l.trim()).map((l) => l.trim()) };
+    out.dialog = { question: asked ? asked.text : null, options, lines: zone.filter((l) => l.trim()).map((l) => l.trim()) };
   }
 
   // Working: spinner line above the prompt, or the footer offers "esc to interrupt".

@@ -168,6 +168,7 @@ final class PlanPage: FormPage {
                     let key = PlanPage.gateKey(g)
                     gateField = key
                     let f = field(key, t("plan.yourAnswer"))
+                    f.wearOwnWords()
                     let send = RButton(t("plan.send"), .primary) { [weak self] in self?.sendGate(key) }
                     send.isEnabled = busy.isEmpty
                     f.onReturn = { [weak self] in self?.sendGate(key) }

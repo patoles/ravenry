@@ -1482,6 +1482,9 @@ final class FilePage: FormPage {
     private(set) var form: FormState?
     private var popups: [String: NSPopUpButton] = [:]
 
+    /// Its sheet opened or closed (the Desk keeps its panel out of the way).
+    var onSheet: (() -> Void)?
+
     func openSheet(_ kind: String, _ content: NSView) {
         let keep = pb.filter { $0.key.hasPrefix("sheet:") }
         let f = kind == "form" ? form : nil
@@ -1494,6 +1497,7 @@ final class FilePage: FormPage {
         layer.autoresizingMask = [.width, .height]
         addSubview(layer)
         sheetView = layer
+        onSheet?()
         // Esc closes it wherever the keyboard was (the hidden terminal never gets it).
         window?.makeFirstResponder(layer)
     }
@@ -1501,6 +1505,7 @@ final class FilePage: FormPage {
         sheetView?.removeFromSuperview(); sheetView = nil; sheetKind = ""; openedItem = nil
         pb = pb.filter { !$0.key.hasPrefix("sheet:") }
         if form != nil { form = nil }
+        onSheet?()
     }
     override func cancelOperation(_ sender: Any?) { closeSheet() }
 

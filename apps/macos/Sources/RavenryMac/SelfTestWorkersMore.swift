@@ -80,7 +80,7 @@ extension SelfTestBoard {
         check("\(kind)_question_step", findLabel(d) { $0 == "Question 1 of 2" } && findLabel(d) { $0 == "Which tests should run first?" })
         let e2e = d.buttons["call:\(q1):1"] as? DeskKeyRow
         check("\(kind)_question_option", e2e?.title == "e2e" && (kind != "opencode" || e2e?.sub == "In a browser, about two minutes."), "\(e2e?.title ?? "-") | \(e2e?.sub ?? "-")")
-        check("\(kind)_question_box_and_own", d.fields[q1]?.placeholderString == "Or answer in your own words" && findLabel(d) { $0.hasPrefix("Its own question. \(name) reads your answer") })
+        check("\(kind)_question_box_and_own", d.fields[q1]?.placeholderString == "Something else? Type it here" && findLabel(d) { $0.hasPrefix("Its own question. \(name) reads your answer") })
         if let b = d.buttons["call:\(q1):0"] { _ = scrollIntoView(b) }
         deskShot("mac-\(kind)-question-card.png")
         if let b = e2e { pressDesk(b) }

@@ -168,3 +168,7 @@ export function stoppedWhen(iso, S, now = Date.now()) {
 
 /** POST /api/sessions/move's body for a band's button: Move to Ravenry, or keep it in the other terminal. */
 export const moveBody = (projectId, sessionId, keep = 'ravenry') => ({ projectId, sessionId, keep: keep === 'outside' ? 'outside' : 'ravenry' });
+
+// A session's title beside its project's name: nothing when it is that name again (a session nobody titled is called by
+// its project's), so the name is said once.
+export const ownTitle = (project, title) => { const k = (s) => String(s || '').trim().toLowerCase(); return k(title) === k(project) ? '' : title || ''; };

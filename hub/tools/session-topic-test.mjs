@@ -39,6 +39,8 @@ is('a hand-off\'s first message: Ravenry\'s, with its file', JSON.stringify(st.r
 is('with a running plan after it, an absolute file', st.ravenryPrompt('Read the Hand-off section of /x/.ravenry/briefs/garden.md and continue from it. The brief has a running plan, "P", under ## Plan: read it first.').file, '/x/.ravenry/briefs/garden.md');
 is('a brief\'s (New session, Revive)', JSON.stringify(st.ravenryPrompt(`Read BRIEF.md (Hand-off section first) and continue. ${DL}`)), '{"kind":"brief","file":"BRIEF.md"}');
 is('a new project\'s', JSON.stringify(st.ravenryPrompt('Read BRIEF.md and start on the first milestone.')), '{"kind":"milestone","file":"BRIEF.md"}');
+is('a new project\'s with no milestone', JSON.stringify(st.ravenryPrompt('Read BRIEF.md, write its first milestone from the goal and start on it.')), '{"kind":"milestone","file":"BRIEF.md"}');
+is('a project in a folder that was there', JSON.stringify(st.ravenryPrompt('Read BRIEF-lamp.md and look through this project. Tell me in a few lines what you found, then ask me what I want to do. Change nothing before I answer.')), '{"kind":"milestone","file":"BRIEF-lamp.md"}');
 is('a worktree\'s alone', st.ravenryPrompt('You work in your own git worktree, /p/x, on the branch ravenry/x: commit your work there.').kind, 'worktree');
 check('the person\'s own words: not Ravenry\'s', st.ravenryPrompt('Read the hand-off notes and tell me what you think') === null && st.ravenryPrompt('Fix the header') === null && st.ravenryPrompt('') === null);
 is('not Ravenry\'s: undefined, the caller keeps its name', st.topicFor('Fix the header', {}), undefined);

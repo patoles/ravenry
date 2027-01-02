@@ -4,7 +4,7 @@
 // - its call on the Desk has the ask card's own box under its pictures ("Or say it in words");
 // - words typed there and sent (its arrow) go back on the ask's route, as its free text: the call leaves Your
 //   calls, and the waiting `ravenry pick` prints the words and exits 0, as an ask's answer comes back;
-// - again side by side (the Picker): nothing picked, its field says "Or answer in your own words", words typed make
+// - again side by side (the Picker): nothing picked, its field says "Something else? Type it here", words typed make
 //   Send answer in words, on the same route; the waiting `ravenry pick` prints them;
 // - typed as a person types (key presses to the window), through the Picker, the board and the hub's state drawn
 //   again and the panes' output, the keyboard never leaves the field, not even for an instant (pickerTypeKept);
@@ -27,10 +27,24 @@ extension SelfTestBoard {
         check("desk_pick_words_waits", started?["pid"] != nil && wait(20) { call() != nil }, SelfTestBoard.lastAnswer)
         let cid = call()?["id"] as? String ?? "-"
         check("desk_pick_words_card_has_the_ask_box", wait(8) { d.rows["call:\(cid)"] != nil && d.fields[cid] is DeskSayField }
-              && d.fields[cid]?.placeholderString == t("pdesk.sayInWords") && d.sendButtons[cid] != nil && d.buttons["call:\(cid):pick:0"] != nil && d.buttons["call:\(cid):pick:1"] != nil,
+              && d.fields[cid]?.placeholderString == "Something else? Type it here" && d.sendButtons[cid] != nil && d.buttons["call:\(cid):pick:0"] != nil && d.buttons["call:\(cid):pick:1"] != nil,
               "row \(d.rows["call:\(cid)"] != nil) field \(d.fields[cid]?.placeholderString ?? "none")")
         _ = wait(6) { d.tiles["call:\(cid):0"]?.image != nil && d.tiles["call:\(cid):1"]?.image != nil }
+        let boxNow = { d.fields[cid]?.superview as? Box }
+        var off = ownWordsLook(boxNow(), d.sendButtons[cid], typing: false, words: false)
+        check("desk_pick_words_box_is_seen", off.isEmpty, off.joined(separator: ", "))
+        if let r = d.rows["call:\(cid)"] { r.scrollToVisible(r.bounds) }
+        for (name, ap) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            window.appearance = NSAppearance(named: ap)
+            settle(0.4)
+            off = ownWordsLook(boxNow(), d.sendButtons[cid], typing: false, words: false)
+            check("desk_pick_words_box_is_seen_\(name)", off.isEmpty, off.joined(separator: ", "))
+            if let r = d.rows["call:\(cid)"] { accShot(r, "own-words-pick-\(name).png") }
+        }
+        window.appearance = nil
         deskSayType(d, key: cid, words)
+        off = ownWordsLook(boxNow(), d.sendButtons[cid], typing: true, words: true)
+        check("desk_pick_words_box_while_typed_in", off.isEmpty, off.joined(separator: ", "))
         check("desk_pick_words_typed", d.fields[cid]?.stringValue == words && d.sendButtons[cid]?.has == true, d.fields[cid]?.stringValue ?? "none")
         if let r = d.rows["call:\(cid)"] { r.scrollToVisible(r.bounds) }
         settle(0.3)
@@ -62,8 +76,12 @@ extension SelfTestBoard {
         board.openPickerFromDesk(pid, at: nil, why: "test picker words")
         let pk = board.picker
         check("desk_picker_words_open", wait(6) { pk.id == pid && pk.buttons["send"] != nil && pk.images.count == 2 && pk.images.allSatisfy { $0.image != nil } })
-        check("desk_picker_words_field_says_it", pk.extra.accessibilityLabel() == t("checkpoint.ownWords") && pk.buttons["send"]?.title == t("pick.pickFirst") && pk.buttons["send"]?.isEnabled == false,
+        check("desk_picker_words_field_says_it", pk.extra.accessibilityLabel() == "Something else? Type it here" && pk.buttons["send"]?.title == t("pick.pickFirst") && pk.buttons["send"]?.isEnabled == false,
               "\(pk.extra.accessibilityLabel() ?? "none") send \(pk.buttons["send"]?.title ?? "none")")
+        // Its foot laid out at the page's width first.
+        check("desk_picker_words_field_has_its_room", wait(4) { self.window.contentView?.layoutSubtreeIfNeeded(); return pk.extra.bounds.width > 200 }, "\(Int(pk.extra.bounds.width)) of \(Int(pk.bounds.width))")
+        off = ownWordsLook(pk.extra.superview as? Box, nil, typing: window.firstResponder === pk.extra.currentEditor() && pk.extra.currentEditor() != nil, words: false)
+        check("desk_picker_words_box_is_seen", off.isEmpty, off.joined(separator: ", "))
         // Typed as a person types (key presses to the window), the Picker, the board and the hub's state drawn again
         // between them, the panes' output going on: the keyboard stays in the field, caret after the last letter.
         let kept = pickerTypeKept(pk, pickerWords)

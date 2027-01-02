@@ -24,7 +24,17 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   Code, Codex, OpenCode and Antigravity CLI are on this Mac (`binOf`,
   `installed`), each one's models (`modelsOf`, `modelSaid`), their print
   modes, the person's config left out, and the sandbox-exec profile
-  (checker.mjs `sandboxProfile`).
+  (checker.mjs `sandboxProfile`). Nothing it starts reads the places macOS
+  guards, the Photos, Music and TV libraries and, under `~/Library`, Mail,
+  Messages, Calendars, Reminders, Contacts, Safari, Containers, Group
+  Containers and Mobile Documents (hub/server/guarded.mjs): a search over the
+  home folder from Talk made macOS ask for the photo library in Ravenry's
+  name (2027-01-02). A known project inside one stays readable; Documents,
+  Desktop and Downloads are not closed. Codex gets the same list as a
+  permission profile of its own sandbox, never with `--sandbox`, which wins
+  over the profile and opens the whole disk to reads (measured, Codex
+  0.166.0). The lead is told where to look: the projects `ravenry talk desk`
+  lists with their folders, never the whole home folder.
 - The decisions ledger (hub/server/decisions.mjs): the person's own words,
   which every agent follows. `ravenry decide` records them, marked as the
   agent's.
@@ -390,4 +400,7 @@ Decisions are marked **[mine]** (made here, with the reason) or **[person]**.
   "its calls wait until you pause" is left out: nothing holds calls back
   while the person talks, and the words would promise it.
 - Codex, OpenCode and Antigravity CLI as the lead: built from their own
-  --help and the checker's measurements, not run live.
+  --help and the checker's measurements; one short turn of each run live on
+  2027-01-02 under the closed places above. Antigravity CLI's stream names
+  each line by its `event` (`step_update` with `text_delta`, `result` with
+  `response`): its replies were not read before that.

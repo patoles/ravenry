@@ -244,10 +244,12 @@ export async function waitGone(pid, startedAt, ms) {
 //   3. its Ravenry pane's own state (paneSession), when no event tells of it.
 //   4. the board's mapping of the process's cmux tab (CMUX_SURFACE_ID from
 //      its environment), when that mapping is not one of the board's guesses.
-//   5. launch argument: `--session-id <id>` or `--resume <id>` in argv. A
-//      /clear or /resume inside the session moves it on, which 1 to 3 see,
-//      so this comes last.
-export function mapProcess(p, { evAll, hooks, boardTab, agent = null }) {
+//   5. Claude Code's own file of the process (sessionnames.processSession),
+//      for a session no hook reports.
+//   6. launch argument: `--session-id <id>` or `--resume <id>` in argv. A
+//      /clear or /resume inside the session moves it on, which 1 to 3 and 5
+//      see, so this comes last.
+export function mapProcess(p, { evAll, hooks, boardTab, agent = null, own = null }) {
   const born = p.startedAt ? Date.parse(p.startedAt) - 2000 : 0;
   let best = null;
   for (const e of evAll.values()) {
@@ -262,6 +264,9 @@ export function mapProcess(p, { evAll, hooks, boardTab, agent = null }) {
   if (a) return { sessionId: a, method: 'its pane\'s state' };
   const b = p.surfaceId && boardTab ? boardTab.get(p.surfaceId) : null;
   if (b && b.sessionId && !/guess/.test(b.method || '')) return { sessionId: b.sessionId, method: `its tab (${b.method})` };
+  // A session no hook reports (the hooks not installed): what Claude Code says of its own process.
+  const f = own && (p.assistant || 'claude') === 'claude' ? own(p.pid, p.startedAt) : null;
+  if (f) return { sessionId: f, method: 'Claude Code\'s file of its process' };
   if (p.argvSession) return { sessionId: p.argvSession, method: 'launch argument' };
   return null;
 }

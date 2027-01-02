@@ -36,7 +36,7 @@ export function kindOf(form) {
   return oneLine(form.kind) || null;
 }
 
-export function briefMarkdown(form, { stage } = {}) {
+export function briefMarkdown(form, { stage, there = false } = {}) {
   const name = oneLine(form.name);
   const out = [`# ${name}`, ''];
   const goal = oneLine(form.goal);
@@ -58,7 +58,8 @@ export function briefMarkdown(form, { stage } = {}) {
   out.push('');
   // At most 3 one-line bullets, each a next action (docs/BRIEF-FORMAT.md).
   out.push('## Next step');
-  out.push(ms.length ? `- Break "${ms[0]}" into tasks and start on it` : '- Write the first milestone');
+  // `there`: New project on a folder that has its work already, with no milestone given. What to do is the person's to say.
+  out.push(ms.length ? `- Break "${ms[0]}" into tasks and start on it` : there ? '- Ask what to do first' : '- Write the first milestone');
   out.push('');
   out.push('## Hand-off');
   out.push('');
@@ -67,11 +68,22 @@ export function briefMarkdown(form, { stage } = {}) {
   return out.join('\n');
 }
 
-function validate(form) {
+// A new project's first message. With no milestone given it never says there is one (2027-01-02: a session started on an
+// existing app took the empty brief for its work): in a folder that was there already the agent looks, says what it
+// found and asks; in a new one it writes the first milestone from the goal. server/sentby.mjs and
+// server/sessiontopic.mjs know these words.
+export function firstPrompt(brief, { milestones, there }) {
+  if (milestones) return `Read ${brief} and start on the first milestone.`;
+  if (there) return `Read ${brief} and look through this project. Tell me in a few lines what you found, then ask me what I want to do. Change nothing before I answer.`;
+  return `Read ${brief}, write its first milestone from the goal and start on it.`;
+}
+
+// `there`: the folder is one the person has already. What it is for can be read in it, so no goal is asked.
+function validate(form, { there = false } = {}) {
   const name = oneLine(form.name);
   if (!name) return 'Give it a name first.';
   if (name.length > 80) return 'Keep the name under 80 characters.';
-  if (!oneLine(form.goal)) return 'Write the goal: one or two sentences.';
+  if (!there && !oneLine(form.goal)) return 'Write the goal: one or two sentences.';
   return null;
 }
 
@@ -339,7 +351,10 @@ async function startInSame(twin, form, { cfg, settings, reserve, L, adopt, paths
   const asked = [oneLine(form.goal), ...[['Done means', [oneLine(form.doneMeans)]], ['First milestones', lines(form.milestones)], ['Rules', lines(form.rules)]]
     .map(([k, v]) => (v.filter(Boolean).length ? `${k}: ${v.join('; ')}` : ''))].filter(Boolean).join(' ');
   const dl = decisions.promptLine(id);
-  const prompt = `Read ${rel.startsWith('..') ? b.file : rel} (Hand-off section first), then start on this: ${asked}${dl ? ' ' + dl : ''}`;
+  const file = rel.startsWith('..') ? b.file : rel;
+  // Nothing asked in the form: it goes on from its hand-off; a brief only just started has none, so it looks and asks.
+  const first = asked ? `Read ${file} (Hand-off section first), then start on this: ${asked}` : b.started ? firstPrompt(file, { there: true }) : `Read ${file} (Hand-off section first) and continue.`;
+  const prompt = `${first}${dl ? ' ' + dl : ''}`;
   const r = await revive(project, { cfg, settings, reserve, prompt, launch: L, paths });
   reg = r.reg || reg;
   const started = b.started ? ` ${b.started}` : '';
@@ -361,7 +376,8 @@ async function startInSame(twin, form, { cfg, settings, reserve, L, adopt, paths
 // `form.listAs`: the name the project is listed under when it is not the brief's title (Talk listed its projects by
 // their folder's name until 2026-12-13; now every caller lists the name typed).
 export async function createProject(form, { cfg, settings, reserve, launch = null, adopt = null, paths = () => [], open = true }) {
-  const err = validate(form);
+  const existing = form.existingFolder != null && String(form.existingFolder).trim() !== '';
+  const err = validate(form, { there: existing });
   if (err) return { ok: false, status: 400, error: err };
   if (form.assistant != null && form.assistant !== '' && !registry.ASSISTANT_KINDS.includes(form.assistant)) return { ok: false, status: 400, error: `The assistant must be ${idsSaid()}.` };
   const L = launchOf(cfg, launch);
@@ -370,7 +386,6 @@ export async function createProject(form, { cfg, settings, reserve, launch = nul
   let cur = registry.load() || { projects: [] };
   let folder;
   let made = false;
-  const existing = form.existingFolder != null && String(form.existingFolder).trim() !== '';
   // "Change for this one": a new folder made under another parent, for this
   // project only; the projects root in Settings stays as it is.
   let parent = cfg.projectsRoot;
@@ -410,7 +425,7 @@ export async function createProject(form, { cfg, settings, reserve, launch = nul
   const briefAbs = path.join(folder, briefRel);
   if (fs.existsSync(briefAbs)) return { ok: false, status: 409, error: `${short(briefAbs)} already exists, so nothing was written.` };
   if (made) gitInit(folder);
-  fs.writeFileSync(briefAbs, briefMarkdown(form, { stage: form.stage || 'Start' }), { flag: 'wx' });
+  fs.writeFileSync(briefAbs, briefMarkdown(form, { stage: form.stage || 'Start', there: existing }), { flag: 'wx' });
   const entry = { id, name, folder, workspaces: [], brief: briefRel, waitingOn: null, created: new Date().toISOString(), kind: kindOf(form) };
   if (form.ideaId) entry.fromIdea = String(form.ideaId);
   if (registry.ASSISTANT_KINDS.includes(form.assistant)) entry.assistant = form.assistant;
@@ -418,7 +433,7 @@ export async function createProject(form, { cfg, settings, reserve, launch = nul
   let reg = registry.update((r) => { r.projects.push(entry); });
   if (adopt) return { ok: true, id, reg, folder: short(folder), brief: short(briefAbs), adopted: true, ...chosen(L), message: `${name} is in ${short(folder)}, with the session already running there. The brief is ${briefRel}.` };
   if (!open) return { ok: true, id, reg, folder: short(folder), folderAbs: folder, brief: short(briefAbs), gitInit: made };
-  const prompt = `Read ${briefRel} and start on the first milestone.`;
+  const prompt = firstPrompt(briefRel, { milestones: lines(form.milestones).length > 0, there: existing });
   if (term.BOARD !== 'cmux') {
     const t = await openBoardTab({ project: id, cwd: folder, command: L.command, args: promptArgs(L.kind, prompt), label: name, paths: paths(L.kind) });
     if (!t.ok) return { ok: true, partial: true, id, reg, folder: short(folder), brief: short(briefAbs), ...chosen(L), error: `Folder and brief are ready, but ${t.error}` };

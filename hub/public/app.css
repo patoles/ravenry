@@ -1617,6 +1617,15 @@ body.iph-on{overflow:hidden}
 .dk-card .dk-say:focus-within button{color:var(--tx2)}
 .dk-card .dk-say.has button{background:var(--work);color:#fff}
 .dk-card .dk-say button:disabled,.dk-card .dk-say textarea:disabled{opacity:.5}
+/* A question's box for the person's own words (first run, V1): lighter than the card, a visible border, brighter while
+   it is typed in, a pencil, its words in the text colour; the arrow only with words. 48 px at one line. */
+.mc .dk-card .dk-say.own,.mc .dk-card .dk-say.own:focus-within{background:#2B2B30;box-shadow:inset 0 0 0 1.5px var(--tx2);border-radius:10px;padding:6px 8px 6px 12px;gap:12px;cursor:text}
+.mc.light .dk-card .dk-say.own,.mc.light .dk-card .dk-say.own:focus-within{background:var(--input)}
+.mc .dk-card .dk-say.own:focus-within{box-shadow:inset 0 0 0 2px var(--tx)}
+.dk-card .dk-say.own .pen{display:flex;flex:none;align-self:flex-start;height:36px;align-items:center;color:var(--tx)}
+.dk-card .dk-say.own textarea::placeholder,.dk-card .dk-say.own:focus-within textarea::placeholder{color:var(--tx);opacity:1}
+.dk-card .dk-say.own button,.dk-card .dk-say.own:focus-within button{width:32px;height:32px;border-radius:8px;margin:2px 0;display:none}
+.dk-card .dk-say.own.has button,.dk-card .dk-say.own.has:focus-within button{display:flex;background:var(--tx);color:var(--sheet)}
 /* Ready to accept: the proof under each check, Accept the person's only. */
 .dk-acc{background:var(--sheet);border-radius:14px;box-shadow:inset 0 0 0 1px var(--sheet-ring);padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .dk-prov{font-size:13px;color:var(--ok);font-weight:600;padding-top:3px;white-space:nowrap;flex:none}

@@ -302,11 +302,11 @@ try {
   // New project: cmux's new workspace (fake cmux), its command typed into its first tab once that is ready.
   r = await b.post('/api/project/new', { name: 'Pond', goal: 'A pond for the boat.' });
   let nw = newWorkspaces().pop() || [];
-  check('New project: startWith codex runs `codex \'Read BRIEF.md ...\'` in the new workspace', r.j && r.j.assistant === 'codex' && !nw.includes('--command') && sentInWorkspace('Pond')[0] === "codex 'Read BRIEF.md and start on the first milestone.'", `${r.status} ${JSON.stringify(r.j)} ${JSON.stringify(nw)} ${JSON.stringify(sentInWorkspace('Pond'))}`);
+  check('New project: startWith codex runs `codex \'Read BRIEF.md ...\'` in the new workspace', r.j && r.j.assistant === 'codex' && !nw.includes('--command') && sentInWorkspace('Pond')[0] === "codex 'Read BRIEF.md, write its first milestone from the goal and start on it.'", `${r.status} ${JSON.stringify(r.j)} ${JSON.stringify(nw)} ${JSON.stringify(sentInWorkspace('Pond'))}`);
   r = await b.post('/api/project/new', { name: 'Pier', goal: 'A pier.', assistant: 'claude' });
   nw = newWorkspaces().pop() || [];
   const pier = JSON.parse(fs.readFileSync(path.join(MC, 'projects.json'), 'utf8')).projects.find((x) => x.id === 'pier');
-  check('New project: the form\'s Claude Code wins over startWith and is kept on the project', r.j && r.j.assistant === 'claude' && sentInWorkspace('Pier')[0] === "claude 'Read BRIEF.md and start on the first milestone.'" && pier && pier.assistant === 'claude', `${JSON.stringify(r.j)} ${JSON.stringify(nw)} ${JSON.stringify(sentInWorkspace('Pier'))} ${JSON.stringify(pier)}`);
+  check('New project: the form\'s Claude Code wins over startWith and is kept on the project', r.j && r.j.assistant === 'claude' && sentInWorkspace('Pier')[0] === "claude 'Read BRIEF.md, write its first milestone from the goal and start on it.'" && pier && pier.assistant === 'claude', `${JSON.stringify(r.j)} ${JSON.stringify(nw)} ${JSON.stringify(sentInWorkspace('Pier'))} ${JSON.stringify(pier)}`);
   r = await b.post('/api/project/new', { name: 'Dock', goal: 'A dock.', assistant: 'gemini' });
   check('New project: an unknown assistant is refused, nothing written', r.status === 400 && /claude, codex, antigravity or opencode/.test(r.j.error) && !fs.existsSync(P('dock')), JSON.stringify(r));
 

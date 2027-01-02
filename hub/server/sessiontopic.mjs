@@ -45,7 +45,7 @@ import { sentencesOf, onlyNamesASession } from './handoffline.mjs';
 const FORMS = [
   { kind: 'handoff', re: /^Read the Hand-off section of (.+?) and continue from it\./ },
   { kind: 'brief', re: /^Read (.+?) \(Hand-off section first\) and continue\./ },
-  { kind: 'milestone', re: /^Read (.+?) and start on the first milestone\./ },
+  { kind: 'milestone', re: /^Read (.+?)(?: and start on the first milestone\.| and look through this project\.|, write its first milestone from the goal )/ },
   { kind: 'worktree', re: /^You work in your own git worktree, / },
 ];
 

@@ -202,6 +202,8 @@ enum DK {
     static func leadRow(_ dot: NSView?, project: String, title: String, rest: [NSView?], spacing: CGFloat = 10, titleInset: CGFloat = 18, machine: String? = nil,
                         kind: String? = nil, away: DeskAway? = nil) -> NSView {
         let top = hstack([dot, headline(project, 14.5), machine.map { machineTag($0, kind: kind, away: away) }] + rest, spacing: spacing)
+        // A title that is the project's name again is not said twice (ownTitle).
+        if !title.isEmpty, ownTitle(project, title) == nil { return top }
         let under = hstack([yields(label(title, Fonts.pt(13), "tx2"))], spacing: 0, insets: NSEdgeInsets(top: 0, left: dot == nil ? 0 : titleInset, bottom: 0, right: 0))
         return vstack([top, under], spacing: 2)
     }
@@ -263,6 +265,13 @@ enum DK {
     }
     /// The panel's title: the project, the title under it; its machine away (F4, the asleep picture A), that state under
     /// them, how long on the right.
+    /// A session's title beside its project's name: nil when it is that name again (a session nobody titled is called by
+    /// its project's), so the name is said once.
+    static func ownTitle(_ project: String, _ title: String?) -> String? {
+        func k(_ s: String) -> String { s.trimmingCharacters(in: .whitespaces).lowercased() }
+        guard let title, !k(title).isEmpty, k(title) != k(project) else { return nil }
+        return title
+    }
     static func panelTitle(_ project: String, _ title: String, machine: String? = nil, kind: String? = nil, away: DeskAway? = nil) -> NSView {
         let name = text(project, 19, "tx", .bold)
         let state: NSView? = away.map { a in
@@ -271,7 +280,7 @@ enum DK {
             l.setAccessibilityLabel(awayHead(a))
             return l
         }
-        return vstack([machine.map { hstack([name, machineTag($0, kind: kind, away: away), spring()], spacing: 8) } ?? name, text(title, 14, "tx2"), state], spacing: 3)
+        return vstack([machine.map { hstack([name, machineTag($0, kind: kind, away: away), spring()], spacing: 8) } ?? name, ownTitle(project, title).map { text($0, 14, "tx2") }, state], spacing: 3)
     }
     /// Its machine away, in words (docs/REMOTE.md, F4): "studio Mac is asleep since 14:02", "No answer from devbox since 14:20".
     static func awayHead(_ a: DeskAway) -> String {
@@ -709,6 +718,32 @@ final class DeskListFade: NSView {
 }
 
 final class DeskView: Box {
+    /// A sheet over the Desk (New work, a picture shown larger) stays in front: whatever opens while it is up (a
+    /// session's panel, a page's band) goes under it, and is there once it closes (2027-01-02: a panel came over New
+    /// work, on the plan's words and Start).
+    /// AppKit places a view below another by adding it first, through addSubview again: `placing` lets that one by.
+    private var placing = false
+    override func addSubview(_ v: NSView) {
+        let sheet = placing ? nil : v is NewWorkSheet ? nil : subviews.first { $0 !== v && ($0 is NewWorkSheet || ($0 is DeskPictureView && !(v is DeskPictureView))) }
+        guard let sheet else { super.addSubview(v); return }
+        placing = true
+        super.addSubview(v, positioned: .below, relativeTo: sheet)
+        placing = false
+    }
+
+    /// A page file's own sheet lies in its page: while one is open the panel waits under the page, then is over it again.
+    func orderPanel() {
+        guard let d = detail, d.superview === self, let p = pageView, p.superview === self,
+              let di = subviews.firstIndex(of: d), let pi = subviews.firstIndex(of: p) else { return }
+        let under = (p as? FilePage)?.sheetView != nil
+        guard under != (di < pi) else { return }
+        // Over the page again: in front of all, where it opened.
+        guard under else { addSubview(d); return }
+        placing = true
+        super.addSubview(d, positioned: .below, relativeTo: p)
+        placing = false
+    }
+
     var host: DeskHost?
     /// The project the main column is filtered to (nil: all projects). The projects column never changes with it.
     private(set) var scope: String?
@@ -1719,7 +1754,7 @@ final class DeskView: Box {
             if let p = x as? DeskPress { out.append("p\(p.key)|\(p.fill ?? "")") }
             // A selection's ring or fill, a band's colour: what marks a row, never only its words.
             // (A box words are typed in is lit while it has the keyboard: the keyboard's, never the part's.)
-            else if let b = x as? Box { out.append("x\(h ? "-" : "")\(b.wellOnFocus || b is DeskSayBox || b is DeskSteerBox ? "well" : b.fill ?? "")|\(b.ring ?? "")") }
+            else if let b = x as? Box { out.append("x\(h ? "-" : "")\(b.wellOnFocus || b is DeskSayBox || b is DeskSteerBox ? "well" : b.fill ?? "")|\((b as? DeskSayBox)?.own == true ? "own" : b.ring ?? "")") }
             // A box's field is its first view (DeskSayBox, DeskSteerBox, wellBox).
             if let a = aside, x === a.home { walk(a.field, h) }
             for c in x.subviews { walk(c, h) }
@@ -1973,6 +2008,7 @@ final class DeskView: Box {
             if let d { if d.superview !== self { d.translatesAutoresizingMaskIntoConstraints = true; addSubview(d) }; d.isHidden = false }
         }
         detail = d
+        orderPanel()
         // The selection drawn where it is (the parts' rows that show it).
         applySel()
         step("detail")
@@ -2238,6 +2274,7 @@ final class DeskView: Box {
         NSLayoutConstraint.activate(news)
         // What the new one was built with: what it does, what it says when empty, whether it takes words now.
         f.onChange = n.onChange; f.onSubmit = n.onSubmit; f.onPictures = n.onPictures; f.sendEmpty = n.sendEmpty; f.onEmpty = n.onEmpty
+        if let a = f as? DeskSayField, let b = n as? DeskSayField { a.ownWords = b.ownWords }
         f.placeholderString = n.placeholderString; f.isEnabled = n.isEnabled; f.toolTip = n.toolTip
         if let a = f as? DeskSayField, let b = n as? DeskSayField { a.focusChanged = b.focusChanged; a.focusChanged?(true); a.invalidateIntrinsicContentSize() }
         if let s = f as? DeskSayField { (box as? DeskSayBox)?.field = s; (box as? DeskSteerBox)?.field = s }
@@ -2766,7 +2803,8 @@ final class DeskView: Box {
     /// a press on its text does what it did (`press`), its controls their own.
     func callShell(_ h: CallHead, _ body: [NSView?], key: String, press: @escaping () -> Void) -> NSView {
         var head: [NSView?] = [h.machine.map { hstack([DK.headline(h.project, 15), DK.machineTag($0, kind: h.machineKind, away: h.away), spring()], spacing: 8) } ?? DK.headline(h.project, 15)]
-        if let tt = h.title, !tt.isEmpty { head.append(yields(label(tt, Fonts.pt(13), "tx2"), fill: false)) }
+        let title = DK.ownTitle(h.project, h.title)
+        if let tt = title { head.append(yields(label(tt, Fonts.pt(13), "tx2"), fill: false)) }
         // Its machine away (F4): the state under the title, an answer goes once it is back.
         if let a = h.away { head.append(hstack([Icon(a.mark, a.tint, size: 12), yields(label(DK.awayHead(a), Fonts.pt(12.5, .semibold), a.tint)), spring()], spacing: 5)) }
         let inner = vstack([vstack(head, spacing: 2)] + body, spacing: 11, insets: NSEdgeInsets(top: 12, left: 14, bottom: 14, right: 14))
@@ -2785,7 +2823,7 @@ final class DeskView: Box {
         // folded again at the next tick (2026-12-07: "can't uncollapse the card (immediately collapses again)").
         let p = pressable(b, key: drawingPanel ? "panel:\(key)" : key) { [weak self] in self?.seenTouched(key); press() }
         (p as? DeskPress)?.key = key
-        p.setAccessibilityLabel([h.project, h.title ?? ""].filter { !$0.isEmpty }.joined(separator: ": "))
+        p.setAccessibilityLabel([h.project, title ?? ""].filter { !$0.isEmpty }.joined(separator: ": "))
         return p
     }
 
@@ -2851,13 +2889,14 @@ final class DeskView: Box {
 
     /// The reply box D (DeskSayBox): the person's words kept by `key`, Enter (or the arrow) sends them through
     /// `submit`; with no `submit`, no arrow (a note the rows send). `arrow: false`: Return alone sends (a session
-    /// panel's reply box, its hint under it saying so).
-    func sayBox(_ key: String, _ placeholder: String, arrow: Bool = true, submit: ((String) -> Void)?) -> NSView {
+    /// panel's reply box, its hint under it saying so). `own`: under a question's answers, for the person's own words
+    /// (ownWords).
+    func sayBox(_ key: String, _ placeholder: String, arrow: Bool = true, own: Bool = false, submit: ((String) -> Void)?) -> NSView {
         // Every box here keeps its lines (DeskSayField.multiline: a session's chat, a card's words, Say what's next, a
         // reason, a note; 2026-12-07: Shift+Return sent the words where it should start a line), but a command edited
         // before it is allowed, where a line break would be a second command.
         let f = DeskSayField(placeholder, value: drafts[key] ?? "", multiline: !key.hasPrefix("edit:"))
-        let s: DeskSendButton? = submit == nil || !arrow ? nil : DeskSendButton()
+        let s: DeskSendButton? = submit == nil || !arrow ? nil : DeskSendButton(own: own)
         let has = { (v: String) in !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         s?.has = has(f.stringValue)
         f.onChange = { [weak self, weak s] v in self?.typed { self?.drafts[key] = v }; s?.has = has(v) }
@@ -2874,7 +2913,14 @@ final class DeskView: Box {
         if busy.contains(key) { s?.isEnabled = false }
         fields[key] = f
         if let s { sendButtons[key] = s }
-        return DeskSayBox(field: f, send: s)
+        return DeskSayBox(field: f, send: s, own: own)
+    }
+
+    /// A question's box for the person's own words, the same on every card (OwnWords): "Something else? Type it here"
+    /// under its answers, "Type your answer" when it has none (`opts` false), or the words its agent or its permission
+    /// gave for it (`ph`).
+    func ownWords(_ key: String, opts: Bool = true, ph: String? = nil, submit: @escaping (String) -> Void) -> NSView {
+        sayBox(key, ph ?? t(opts ? "pdesk.sayInWords" : "pdesk.typeAnswer"), own: true, submit: submit)
     }
 
     /// A failure call's {reset} as this Mac says a time: "18:30", "tomorrow 09:00", "Fri 09:00".
@@ -3031,7 +3077,7 @@ final class DeskView: Box {
                 return r
             }))
             if (cp["free_text"] as? Bool ?? true) || opts.isEmpty {
-                items.append(sayBox(id, t(opts.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
+                items.append(ownWords(id, opts: !opts.isEmpty) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
             }
         case "approve":
             let why = (cp["why"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -3093,7 +3139,7 @@ final class DeskView: Box {
             items.append(DeskKeyGrid(picks, maxCols: 3, minW: 300))
             // The ask card's box under the pictures: Send answers the pick in words, on the ask's route (its free text),
             // back to the agent in place of a label; words typed before a row is pressed go with that pick as its note.
-            items.append(sayBox(id, (qw?["say"] as? String) ?? t("pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
+            items.append(ownWords(id, ph: qw?["say"] as? String) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
             if let own = qw?["own"] as? [String: Any] { items.append(ownNote(own, mark: "ask")) }
         default:
             // A secret, a drive, anything else: the panel's own card, which answers them as it does there.
@@ -3155,7 +3201,7 @@ final class DeskView: Box {
                 self?.answer(id, ["approve": true, "command": String(s.prefix(8000))], said: t("pdesk.sentAllowedEdited"))
             })
         }
-        items.append(sayBox(id, pw["reason"] as? String ?? "") { [weak self] s in self?.answer(id, ["decline": true, "reason": String(s.prefix(2000))], said: t("pdesk.sentRefusedWhy", ["why": String(s.prefix(80))])) })
+        items.append(ownWords(id, ph: pw["reason"] as? String) { [weak self] s in self?.answer(id, ["decline": true, "reason": String(s.prefix(2000))], said: t("pdesk.sentRefusedWhy", ["why": String(s.prefix(80))])) })
         if let own = pw["own"] as? [String: Any] { items.append(ownNote(own, mark: "shield")) }
         return items
     }
@@ -3217,7 +3263,7 @@ final class DeskView: Box {
             return r
         }, maxCols: 1, minW: 230))
         // Its own words only where it takes them (a question that takes only its options has no box).
-        if cp["free_text"] as? Bool ?? true { items.append(sayBox(id, qw["say"] as? String ?? t("pdesk.sayInWords")) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } }) }
+        if cp["free_text"] as? Bool ?? true { items.append(ownWords(id, opts: !opts.isEmpty, ph: qw["say"] as? String) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } }) }
         if let own = qw["own"] as? [String: Any] { items.append(ownNote(own, mark: "ask")) }
         return items
     }
@@ -3243,7 +3289,7 @@ final class DeskView: Box {
         items.append(keyRows(choices.enumerated().map { n, o in
             keyRow("\(key):\(n)", o, key: DeskView.letter(n), busy: isBusy) { [weak self] in self?.answerGate(wk, ["choice": o], said: o) }
         }))
-        items.append(sayBox(key, t(choices.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in self?.answerGate(wk, ["text": s], said: s) })
+        items.append(ownWords(key, opts: !choices.isEmpty) { [weak self] s in self?.answerGate(wk, ["text": s], said: s) })
         items.append(DeskView.callFoot(forWork(wk), nil))
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         return callShell(CallHead(kind: "pdesk.kindGate", mark: "gate", work: wk, alone: false, at: at, project: wk.projectName, title: wk.title), items, key: key) { [weak self] in self?.select(work: wk.id) }
@@ -3510,7 +3556,7 @@ final class DeskView: Box {
         let p = pressable(r, key: "work:\(w.id)") { [weak self] in
             if let k = sk, let x = self?.current?.deskSession(k), DeskView.cardsAtWork(x) { self?.select(session: k) } else { self?.rowPressed(work: w) }
         }
-        p.setAccessibilityLabel([w.projectName, w.title, chipWords.stringValue].joined(separator: ", "))
+        p.setAccessibilityLabel([w.projectName, DK.ownTitle(w.projectName, w.title), chipWords.stringValue].compactMap { $0 }.joined(separator: ", "))
         return p
     }
 
@@ -3691,8 +3737,8 @@ final class DeskView: Box {
             }, spacing: 8))
         }
         if x.ask != "dialog" || opts.isEmpty {
-            let ph = placeholder ?? t(opts.isEmpty ? "desk.sayItInWords" : "desk.sayInWords")
-            out.append(sayBox(key, ph, arrow: false) { [weak self] s in if self?.sayTooLong(key, s) == false { self?.reply(x, ["text": s], said: s, key: key) } })
+            let send: (String) -> Void = { [weak self] s in if self?.sayTooLong(key, s) == false { self?.reply(x, ["text": s], said: s, key: key) } }
+            out.append(placeholder.map { sayBox(key, $0, arrow: false, submit: send) } ?? ownWords(key, opts: !opts.isEmpty, submit: send))
         }
         if isBusy { out.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         return out
@@ -3892,7 +3938,7 @@ final class DeskView: Box {
             }
         }))
         if !dialog || opts.isEmpty {
-            items.append(sayBox(key, t(opts.isEmpty ? "pdesk.sayItInWords" : "pdesk.sayInWords")) { [weak self] s in if self?.sayTooLong(key, s) == false { self?.reply(x, ["text": s], said: s, key: key) } })
+            items.append(ownWords(key, opts: !opts.isEmpty) { [weak self] s in if self?.sayTooLong(key, s) == false { self?.reply(x, ["text": s], said: s, key: key) } })
         }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         // In its own chat: no "asked in its chat" and no link to the chat it is in (the sweep's notes, 2026-12-01).
@@ -4105,7 +4151,7 @@ final class DeskView: Box {
         items.append(DK.text(now, 13, "tx"))
         // Its draft (the person's half-typed reply), then what the person says to it: typed into its session.
         if let dr = x.draft { items.append(draftLine(x, dr, key: "draftd:\(x.key)")) }
-        for v in answerItems(x, key: "say:\(x.key)", placeholder: x.group == "calls" && !x.options.isEmpty ? nil : t("desk.sayToSession")) { items.append(v) }
+        for v in answerItems(x, key: "say:\(x.key)", placeholder: x.group == "calls" && (!x.options.isEmpty || x.ask == "question") ? nil : t("desk.sayToSession")) { items.append(v) }
         items.append(DK.caps(t("desk.doneWhen")))
         items.append(DK.text(t("desk.sessionNoDoneWhen"), 12.5, "tx3"))
         let writing = doneWhenMode(x) != .none

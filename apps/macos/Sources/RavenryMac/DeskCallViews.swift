@@ -439,6 +439,15 @@ final class DeskSayField: DeskField {
         setContentCompressionResistancePriority(.required, for: .vertical)
     }
     required init?(coder: NSCoder) { fatalError() }
+    /// A question's box (OwnWords): what it says when empty is in the text colour.
+    var ownWords = false { didSet { if ownWords != oldValue { let p = ownWords ? super.placeholderString : placeholderAttributedString?.string; placeholderString = p } } }
+    override var placeholderString: String? {
+        get { ownWords ? placeholderAttributedString?.string : super.placeholderString }
+        set {
+            if ownWords { placeholderAttributedString = OwnWords.placeholder(newValue ?? "", DeskSayField.font) }
+            else { super.placeholderString = newValue }
+        }
+    }
     /// The lines its words take at its width, up to a few past its most (4): a long text is measured on its first words
     /// only, enough to fill more than its most lines at any width, as Talk's box is (DeskWrapField). Measured whole, a
     /// text of 300,000 characters pasted held the app for more than 25 s (2026-12-04, flow chat-long-paste).
@@ -500,12 +509,19 @@ final class DeskSayField: DeskField {
     }
 }
 
-/// The reply box's arrow: faint while the box is empty, the blue Send once there are words.
+/// The reply box's arrow: faint while the box is empty, the blue Send once there are words. `own`: a question's box
+/// (OwnWords), where it comes with the first letter, in the text colour.
 final class DeskSendButton: NSButton {
-    var has = false { didSet { if has != oldValue { needsDisplay = true } } }
+    var has = false { didSet { if has != oldValue { needsDisplay = true; if own { wide.constant = has ? 32 : 0; window?.invalidateCursorRects(for: self) } } } }
+    private let own: Bool
+    /// Its width: none while it is not there, so the words over an empty box have the whole line.
+    private var wide = NSLayoutConstraint()
+    /// Seen: always in a reply box, only with words in a question's.
+    var shown: Bool { !own || has }
     var focused = false { didSet { if focused != oldValue { needsDisplay = true } } }
     var onSend: (() -> Void)?
-    init() {
+    init(own: Bool = false) {
+        self.own = own
         super.init(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
         isBordered = false
         title = ""
@@ -513,7 +529,8 @@ final class DeskSendButton: NSButton {
         target = self
         action = #selector(fire)
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 32).isActive = true
+        wide = widthAnchor.constraint(equalToConstant: own ? 0 : 32)
+        wide.isActive = true
         heightAnchor.constraint(equalToConstant: 32).isActive = true
         setAccessibilityLabel(t("desk.draftSend"))
         toolTip = t("desk.draftSend")
@@ -522,10 +539,18 @@ final class DeskSendButton: NSButton {
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { false }
     @objc private func fire() { onSend?() }
+    override func hitTest(_ p: NSPoint) -> NSView? { shown ? super.hitTest(p) : nil }
+    override var canBecomeKeyView: Bool { shown && super.canBecomeKeyView }
+    override func isAccessibilityElement() -> Bool { shown }
     override func draw(_ r: NSRect) {
+        guard shown else { return }
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let c: NSColor
-            if has {
+            if own {
+                Design.color("tx").withAlphaComponent(isHighlighted ? 0.85 : 1).setFill()
+                NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+                c = Design.color("sheet")
+            } else if has {
                 (isHighlighted ? Design.color("work").blended(withFraction: 0.15, of: .black) ?? Design.color("work") : Design.color("work")).setFill()
                 NSBezierPath(ovalIn: bounds).fill()
                 c = .white
@@ -533,29 +558,39 @@ final class DeskSendButton: NSButton {
             DeskMarks.image("send", hex: DeskMarks.hex(c), size: 17)?.draw(in: NSRect(x: (bounds.width - 17) / 2, y: (bounds.height - 17) / 2, width: 17, height: 17), from: .zero, operation: .sourceOver, fraction: isEnabled ? 1 : 0.5, respectFlipped: true, hints: nil)
         }
     }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func resetCursorRects() { if shown { addCursorRect(bounds, cursor: .pointingHand) } }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
 }
 
 /// The reply box D: a dark well with no ring (lighter while it has the keyboard), the field growing in it, the arrow
-/// at its foot on the right when it sends.
+/// at its foot on the right when it sends. `own`: a question's box for the person's own words (OwnWords).
 final class DeskSayBox: Box {
     /// Its field: the one it was built with, or the one with the keyboard carried into it (DeskView.carried).
     var field: DeskSayField
     let send: DeskSendButton?
-    init(field: DeskSayField, send: DeskSendButton?) {
-        self.field = field; self.send = send
+    let own: Bool
+    init(field: DeskSayField, send: DeskSendButton?, own: Bool = false) {
+        self.field = field; self.send = send; self.own = own
         super.init(fill: Well.fill, radius: Well.radius)
         translatesAutoresizingMaskIntoConstraints = false
         addSubview(field)
-        var cs = [field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-                  field.topAnchor.constraint(equalTo: topAnchor, constant: 13),
-                  field.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -13),
-                  heightAnchor.constraint(greaterThanOrEqualToConstant: Well.height)]
+        let pad: CGFloat = own ? 14 : 13, edge: CGFloat = own ? 8 : 7
+        // A field's words start 2 inside it.
+        var cs = [field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: own ? OwnWords.lead - 2 : 14),
+                  field.topAnchor.constraint(equalTo: topAnchor, constant: pad),
+                  field.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -pad),
+                  heightAnchor.constraint(greaterThanOrEqualToConstant: own ? OwnWords.height : Well.height)]
+        if own {
+            OwnWords.dress(self, typing: false)
+            field.ownWords = true
+            let pen = OwnWordsPencil()
+            addSubview(pen)
+            cs += [pen.leadingAnchor.constraint(equalTo: leadingAnchor, constant: OwnWords.side), pen.topAnchor.constraint(equalTo: topAnchor, constant: (OwnWords.height - OwnWords.pencil) / 2)]
+        }
         if let s = send {
             addSubview(s)
-            cs += [s.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7), s.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
+            cs += [s.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -edge), s.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -edge),
                    field.trailingAnchor.constraint(equalTo: s.leadingAnchor, constant: -8)]
         } else {
             cs.append(field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14))
@@ -565,7 +600,7 @@ final class DeskSayBox: Box {
     }
     required init?(coder: NSCoder) { fatalError() }
     private func focused(_ on: Bool) {
-        fill = on ? Well.lit(self) : Well.fill
+        if own { OwnWords.dress(self, typing: on) } else { fill = on ? Well.lit(self) : Well.fill }
         send?.focused = on
     }
     /// A press on the well's padding gives its field the keyboard, and stays the box's (never its card's press), on the

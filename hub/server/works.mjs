@@ -982,7 +982,10 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
     const since = Math.max(0, ...rowsOf.map((r) => Date.parse(r.since) || 0)) || Date.parse(w.activeAt) || 0;
     // Just made: its session is still starting.
     const fresh = now - (Date.parse(w.createdAt) || 0) < STARTING_MS;
-    if (w.working || groups.includes('moving')) plans[w.id] = 'work';
+    // Its worker's terminal is open (Open in terminal): in the person's hands until Back to cards, which is on its row
+    // in Working alone, so it stays there while that terminal rests.
+    const inTerminal = !!w.stream && w.stream.drive === 'terminal' && !w.stream.died;
+    if (w.working || inTerminal || groups.includes('moving')) plans[w.id] = 'work';
     else if (w.state === 'you' || groups.some((g) => ['calls', 'card', 'gate', 'draft', 'back'].includes(g))) plans[w.id] = 'you';
     else if (groups.includes('wait')) plans[w.id] = 'wait';
     else if (fresh) plans[w.id] = 'work';
