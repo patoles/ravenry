@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The new Desk end to end with a real Claude Code (SelfTestNewDeskLive.swift): a model run on the person's account, so
 // never in CI, only by hand:
-//   node apps/macos/scripts/deskpass.mjs [out folder]
+//   node apps/macos/scripts/deskpass-watched.mjs [out folder]
+// (that one starts this one and checks that an installed Ravenry sees nothing of it)
 // Everything is a throwaway: the board and its data on a port of its own, the daemon, the app's folders, the project
 // and its copy outside the project's folder. Only Claude Code sees the real home folder, for its sign-in, without the
 // person's own settings. The folders and the conversations this run made are deleted at its end.
@@ -60,17 +61,6 @@ const real = path.join(REAL, '.claude', 'projects');
 const made = () => { try { return fs.readdirSync(real).filter((n) => n.includes(slug(TMP).replace(/^-+/, '')) || n.includes(slug(T).replace(/^-+/, ''))); } catch { return []; } };
 let B = null, app = null;
 
-// An installed Ravenry must see nothing of this run: read before, after the terminal and at the end (GET alone).
-const installed = async () => { try { const r = await fetch('http://127.0.0.1:4600/api/state', { signal: AbortSignal.timeout(20000) }); return r.ok ? await r.json() : null; } catch { return null; } };
-const ours = (f) => { const x = String(f || ''), y = (() => { try { return fs.realpathSync(x); } catch { return x; } })(); return [TMP, T].some((d) => [x, y].some((z) => z === d || z.startsWith(d + path.sep))); };
-const strays = (st) => (st.projects || []).filter((p) => ours(p.folder) || (p.sessions || []).some((q) => ours(q.cwd))).map((p) => p.folder || p.name);
-const unseen = async (when) => {
-  const st = await installed();
-  if (!st) { console.log(`SKIP  ${when}: no installed Ravenry answers on port 4600, so whether it sees this run was not checked`); return; }
-  const s = strays(st);
-  console.log(`${s.length ? 'FAIL' : 'PASS'}  ${when}: an installed Ravenry sees nothing of this run (${(st.projects || []).length} projects)${s.length ? `  ${s.join(', ')}` : ''}`);
-  if (s.length) process.exit(1);
-};
 const tidy = () => {
   try { app && app.exitCode === null && app.kill(); } catch { /* gone */ }
   if (B) B.stop();
@@ -92,8 +82,6 @@ process.on('SIGTERM', () => end(1)); process.on('SIGINT', () => end(1));
 // person's. (Its home names them by the folder; a link there, taken away at the end.)
 const own = path.join(T, 'home', '.claude', 'projects');
 for (const d of [dir, copy]) { fs.mkdirSync(path.join(own, slug(d)), { recursive: true }); fs.symlinkSync(path.join(own, slug(d)), path.join(real, slug(d))); }
-
-await unseen('before');
 
 // The conversation had before, in the copy outside the project's folder, as in a terminal.
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(RAVENRY|MC_|CLAUDE)/.test(k)));
@@ -122,8 +110,6 @@ const kept = path.join(own, slug(copy));
 const file = fs.readdirSync(kept).filter((n) => n.endsWith('.jsonl')).find((n) => fs.readFileSync(path.join(kept, n), 'utf8').includes('marigold'));
 if (!file) { console.error('the conversation in a terminal was not had'); end(1); }
 const past = path.basename(file, '.jsonl');
-await new Promise((r) => setTimeout(r, 8000));
-await unseen('after the terminal');
 console.log(`past conversation ${past} in ${copy}`);
 
 // The processes of this run alone, as the system tells them: the board never sees one of the person's.
@@ -161,5 +147,4 @@ const w = (() => { try { return JSON.parse(fs.readFileSync(path.join(B.mc, 'work
 if (w) { let t = 'none'; try { t = fs.readFileSync(path.join(w.cwd, 'week.txt'), 'utf8'); } catch { /* not made */ } console.log(`work in ${w.cwd}\nweek.txt: ${t.replace(/\n/g, ' / ')}\nin the project's own folder: ${fs.existsSync(path.join(dir, 'week.txt'))}`); }
 fs.writeFileSync(path.join(OUT, 'board.log'), B.log());
 fs.writeFileSync(path.join(OUT, 'panes.txt'), (await B.panes()).map((p) => `--- ${p.id} ${p.cwd || ''}\n${B.screen(p.id)}`).join('\n'));
-await unseen('at the end');
 end(fails ? 1 : 0);

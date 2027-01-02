@@ -718,7 +718,7 @@ The new Desk (the Mac, docs/NAVIGATION.md; `apps/macos/Sources/RavenryMac/NewDes
 - The first launch: agents with Ready, Not signed in or Not on this Mac, projects from the history, the phone, one
   button.
 
-`node apps/macos/scripts/deskpass.mjs` (by hand, a real Claude Code on the person's account) goes through a question,
+`node apps/macos/scripts/deskpass-watched.mjs` (by hand, stopped the moment an installed Ravenry sees any of it, a real Claude Code on the person's account) goes through a question,
 a plan, Start, a question on its card, Accept, and Continue on a conversation had in a copy outside the project's
 folder.
 
