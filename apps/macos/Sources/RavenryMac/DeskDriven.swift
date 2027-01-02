@@ -1,4 +1,4 @@
-// One session, one row in Working (2026-12-17: "Side Out Roblox appears
+// One session, one row in Working (2026-12-17: "[One project] appears
 // twice"). A session on its project's first plan wrote a second one into the
 // brief and drove it through a background agent; the hub made that plan a
 // piece of work with no session of its own, and Working listed the project

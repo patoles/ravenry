@@ -186,7 +186,7 @@ function byActive(a, b) {
 }
 
 /**
- * One session, one row in Working (2026-12-17: "Side Out Roblox appears twice"): a piece of work driven by a live
+ * One session, one row in Working (2026-12-17: "[One project] appears twice"): a piece of work driven by a live
  * session with another plan (hub/server/works.mjs driverOf, `drivenBy`) goes inside that session's row while that row
  * is in Working (`also` on the row: a piece of work's row for a session inside a piece of work, else the session's
  * own); else it stays a row of its own, as a plan of a project with no live session. As the Mac's DeskDriven.swift.

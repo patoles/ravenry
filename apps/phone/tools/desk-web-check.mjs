@@ -436,7 +436,7 @@ try {
   check('unstarted_work_not_working', !!unst && unst.state === 'unstarted' && !mvSeen.rows && !mvSeen.anywhere && mvSeen.head === `${T('desk.moving')} · ${nMoving}`
     && !st0.works.some((w) => w.id === unst.id && w.state === 'moving'), JSON.stringify({ state: unst && unst.state, ...mvSeen, nMoving }));
   // ---------------------------------------------------------------- one session, one row (2026-12-17)
-  // "Side Out Roblox appears twice": notes-app's second plan has no session of its own; the hub says its project's
+  // "[One project] appears twice": notes-app's second plan has no session of its own; the hub says its project's
   // live session drives it (drivenBy, inside "Sync settings across devices"), and Working draws it as a line inside
   // that row: notes-app once in Working, its second plan's title and what it waits on under the first's, a tap on that
   // line opening its project's page.

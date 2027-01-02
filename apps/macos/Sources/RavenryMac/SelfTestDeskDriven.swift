@@ -1,10 +1,10 @@
 // --screen desk (SelfTestDesk.swift), the two reports of 2026-12-17:
 //
-// - "Side Out Roblox appears twice": notes-app's second plan ("Settings screen on the phone") has no session of its
+// - "[One project] appears twice": notes-app's second plan ("Settings screen on the phone") has no session of its
 //   own; the hub says its project's live session drives it (drivenBy, inside "Sync settings across devices"), and
 //   Working draws it as a line inside that row (DeskDriven.swift): one row for notes-app, the second plan's line under
 //   the first's title, Working's count one less; a press on that line opens that plan's panel, never the row's.
-// - "Projects with a plan like Side Out Roblox have Chat and Details and always open on Details when clicking on the
+// - "Projects with a plan like [one project] have Chat and Details and always open on Details when clicking on the
 //   card": a piece of work's row opens its panel on the side of the switch the person chose last (tabChosen), as a
 //   session's row does: Chat chosen in its panel, closed, its row pressed again: its chat; Details chosen, closed,
 //   pressed again: its Details; a session's row with no plan (chord-lab) follows the same choice, its panel opened
