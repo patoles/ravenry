@@ -793,7 +793,7 @@ function callOptions(ask, quick) {
   const q = Array.isArray(quick) ? quick : [];
   const label = (o) => String(o.label || '').replace(/\s+/g, ' ').trim();
   if (ask === 'question') return q.filter((o) => o && label(o) && String(o.text || '').trim()).slice(0, 6).map((o) => ({ label: label(o), text: String(o.text).trim() }));
-  if (ask === 'dialog') return q.filter((o) => o && label(o) && Number.isInteger(o.choice)).slice(0, 9).map((o) => ({ label: label(o), choice: o.choice }));
+  if (ask === 'dialog') return q.filter((o) => o && label(o) && Number.isInteger(o.choice)).slice(0, 9).map((o) => ({ label: label(o), choice: o.choice, ...(o.sub && String(o.sub).trim().toLowerCase() !== label(o).toLowerCase() ? { sub: String(o.sub).trim().slice(0, 200) } : {}) }));
   return [];
 }
 

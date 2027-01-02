@@ -43,6 +43,7 @@ type laterField struct {
 }
 
 var laterFields = []laterField{
+	{"checkpoint.new", "about", "0.1.172", aboutInTitle},
 	// "because" before "recommended": its line names the recommended letter.
 	{"checkpoint.new", "because", "0.1.120", becauseInTitle},
 	{"checkpoint.new", "recommended", "0.1.120", recommendedInLabel},
@@ -252,6 +253,23 @@ func becauseInTitle(p map[string]any, daemon string) string {
 		return fmt.Sprintf("%s is older than --because: why is under the question instead", daemonName(daemon))
 	}
 	return fmt.Sprintf("%s is older than --because, and the title has no room for it: sent without why", daemonName(daemon))
+}
+
+// aboutInTitle: before 0.1.172 a ravenryd has no about field; what each
+// option means goes under the question, one line each, by its letter.
+func aboutInTitle(p map[string]any, daemon string) string {
+	about, _ := p["about"].([]string)
+	delete(p, "about")
+	all := true
+	for i, t := range about {
+		if t != "" && !addTitleLine(p, letter(i)+": "+t) {
+			all = false
+		}
+	}
+	if !all {
+		return fmt.Sprintf("%s is older than --about, and the title has no room for all of it", daemonName(daemon))
+	}
+	return fmt.Sprintf("%s is older than --about: what the options mean is under the question instead", daemonName(daemon))
 }
 
 // addTitleLine puts a line under the title's question, if it fits.

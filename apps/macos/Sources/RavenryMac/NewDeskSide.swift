@@ -208,13 +208,22 @@ extension DeskView {
             m.addSubview(d)
         }
         if rail {
-            // The same menu by a right-click on the one icon there is room for.
+            // The "..." above the gear, its own icon; the same menu by a right-click on the gear.
             s.menuItems = { [weak self] in self.flatMap { d in d.current.map { d.ndFootMenu($0) } } }
             s.frame = NSRect(x: 0, y: 0, width: 40, height: 32)
             s.translatesAutoresizingMaskIntoConstraints = false
             foot.addSubview(s)
-            NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: foot.leadingAnchor), s.trailingAnchor.constraint(equalTo: foot.trailingAnchor), s.bottomAnchor.constraint(equalTo: foot.bottomAnchor)])
-            rows["footMenu"] = nil
+            let dots = ndOpens(hstack([spring(), label("···", NSFont.systemFont(ofSize: 14, weight: .semibold), "tx2"), spring()], spacing: 0), key: "footMenu", fill: nil, ring: nil, radius: 8, insets: NSEdgeInsetsZero, hover: "sel", a11y: t("nav.moreTip")) { [weak self] in
+                guard let self, let from = self.rows["footMenu"], let st = self.current else { return }
+                self.ndFootMenu(st).popUp(positioning: nil, at: NSPoint(x: from.bounds.width + 4, y: 0), in: from)
+            }
+            if let hs = dots.subviews.first as? NSStackView, let a = hs.arrangedSubviews.first, let b = hs.arrangedSubviews.last { a.widthAnchor.constraint(equalTo: b.widthAnchor).isActive = true }
+            dots.toolTip = t("nav.moreTip")
+            dots.setAccessibilityRole(.popUpButton)
+            if dot { let d = Box(fill: "work", radius: 3); d.frame = NSRect(x: 27, y: 4, width: 6, height: 6); dots.addSubview(d) }
+            foot.addSubview(dots)
+            NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: foot.leadingAnchor), s.trailingAnchor.constraint(equalTo: foot.trailingAnchor), s.bottomAnchor.constraint(equalTo: foot.bottomAnchor),
+                                         dots.leadingAnchor.constraint(equalTo: foot.leadingAnchor), dots.trailingAnchor.constraint(equalTo: foot.trailingAnchor), dots.bottomAnchor.constraint(equalTo: s.topAnchor, constant: -4), dots.heightAnchor.constraint(equalToConstant: 32)])
         } else {
             let l = hstack([s, m], spacing: 4)
             foot.addSubview(l)

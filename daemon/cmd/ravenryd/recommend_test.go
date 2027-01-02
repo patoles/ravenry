@@ -102,3 +102,29 @@ func lastLine(out string) string {
 	ls := strings.Split(strings.TrimSpace(out), "\n")
 	return strings.TrimSpace(ls[len(ls)-1])
 }
+
+// ravenry ask --about B=... puts one line under that option, in the
+// options' order; a letter past the options and a line without a letter
+// are refused before anything is asked.
+func TestAskAbout(t *testing.T) {
+	opts := []string{"Monday", "Today"}
+	p := map[string]any{}
+	a := &args{lists: map[string][]string{"about": {"B=You see the next seven days"}}}
+	if err := aboutParams(a, p, opts); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := p["about"].([]string); len(got) != 2 || got[0] != "" || got[1] != "You see the next seven days" {
+		t.Errorf("about: %q", got)
+	}
+	for _, v := range []string{"C=no such option", "no letter"} {
+		if err := aboutParams(&args{lists: map[string][]string{"about": {v}}}, map[string]any{}, opts); err == nil {
+			t.Errorf("--about %q was taken", v)
+		}
+	}
+	// An older ravenryd: under the question instead, never lost.
+	old := map[string]any{"title": "Which day comes first?", "about": []string{"", "You see the next seven days"}}
+	aboutInTitle(old, "0.1.171")
+	if _, still := old["about"]; still || old["title"] != "Which day comes first?\nB: You see the next seven days" {
+		t.Errorf("older daemon: %v", old)
+	}
+}

@@ -363,6 +363,8 @@ class RButton: NSButton, Hovers {
     /// Its ground whole in this colour, whatever its kind and lit or not (the new Desk).
     var solid: String? { didSet { needsDisplay = true } }
     var titleSize: CGFloat? { didSet { setTitle(title) } }
+    /// Made while the new Desk was drawn: its type stays on that Desk's four sizes when it is drawn again (the theme).
+    private let four = Fonts.four
     /// Its words' weight, where it is not every button's (the new Desk's are semibold).
     var titleWeight: NSFont.Weight? { didSet { setTitle(title) } }
     var iconView: Icon?
@@ -458,11 +460,12 @@ class RButton: NSButton, Hovers {
 
     func setTitle(_ s: String) {
         title = s
-        let size: CGFloat = titleSize ?? (kind == .link ? 12 : small ? 12 : 13)
+        var size: CGFloat = titleSize ?? (kind == .link ? 12 : small ? 12 : 13)
+        if four { size = Fonts.snap(size) }
         let color: String = titleColor ?? (kind == .primary ? "" : kind == .link ? "link" : kind == .ghost || kind == .quiet ? "tx2" : kind == .no ? "bad" : "btn-tx")
         let c: NSColor = kind == .primary && titleColor == nil ? .white : Design.color(color)
         if let w = titleWeight { font = NSFont.systemFont(ofSize: size, weight: w) }
-        attributedTitle = NSAttributedString(string: s, attributes: [.font: titleWeight.map { NSFont.systemFont(ofSize: size, weight: $0) } ?? Fonts.pt(size, .medium), .foregroundColor: isEnabled ? c : c.withAlphaComponent(0.5)])
+        attributedTitle = NSAttributedString(string: s, attributes: [.font: titleWeight.map { NSFont.systemFont(ofSize: size, weight: $0) } ?? (four ? NSFont.systemFont(ofSize: size) : Fonts.pt(size, .medium)), .foregroundColor: isEnabled ? c : c.withAlphaComponent(0.5)])
         invalidateIntrinsicContentSize()
     }
     override var isEnabled: Bool { didSet { if iconView == nil { setTitle(title) }; if isEnabled != oldValue { window?.invalidateCursorRects(for: self) } } }

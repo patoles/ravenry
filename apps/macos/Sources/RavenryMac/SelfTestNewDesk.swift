@@ -14,6 +14,8 @@ private struct NDWorld {
 
     var sessions: [String: [[String: Any]]] = [:]
     var desk: [[String: Any]] = [], works: [[String: Any]] = [], calls: [[String: Any]] = []
+    /// The rest of the state (usage, the restart, conversations).
+    var raw: [String: Any] = [:]
 
     mutating func session(_ pid: String, _ n: Int, _ title: String, _ kind: String, _ group: String, ago: TimeInterval, branch: String? = nil, now: String = "", tool: String? = nil, work: String? = nil, more: [String: Any] = [:]) {
         let sf = "ravenry:paaaaa\(["a", "b", "c", "d", "e"][n])\(pid.prefix(1))"
@@ -46,7 +48,7 @@ private struct NDWorld {
         let ages: [String: TimeInterval] = ["garden": 0.01, "recipe": 1, "photo": 3, "band": 6, "trip": 15, "book": 22, "quiz": 32, "run": 35, "tax": 62, "weather": 122, "chess": 152, "old": 242]
         let projects = order.map { p -> [String: Any] in ["id": p, "name": Self.names[p]!, "folder": "/made-up/\(p)", "sessions": sessions[p] ?? []] }
         let status = order.map { p -> [String: Any] in ["id": p, "group": "idle", "idleSince": Self.iso(ages[p]! * Self.d)] }
-        return HubState(["projects": projects, "checkpoints": calls, "works": works, "pages": [], "desk": ["sessions": desk, "projects": status, "waits": [], "plans": Dictionary(works.map { ($0["id"] as! String, "work") }, uniquingKeysWith: { a, _ in a }), "counts": [:]] as [String: Any]])
+        return HubState(["projects": projects, "checkpoints": calls, "works": works, "pages": [], "desk": ["sessions": desk, "projects": status, "waits": [], "plans": Dictionary(works.map { ($0["id"] as! String, "work") }, uniquingKeysWith: { a, _ in a }), "counts": [:]] as [String: Any]].merging(raw) { $1 })
     }
 
     static let garden = "How could the watering page be easier to use?"
@@ -60,15 +62,15 @@ private struct NDWorld {
         w.session("recipe", 1, "Share the shopping list", "claude", "moving", ago: 60, branch: "share-list", now: "Working", tool: "Ran the tests, 31 passed", work: "w-share")
         w.work("recipe", "w-share", "Share the shopping list", "moving", line: "Step 4 of 5: Try it on a phone", step: (4, 5), branch: "share-list", ago: 60, n: 1)
         w.session("garden", 0, garden, "claude", "card", ago: 42 * m, branch: "watering")
-        w.call("c-garden", "garden", 0, "ask", "Should the week start today or on Monday?", ago: 42 * m, ["options": ["Today", "Monday"]])
+        w.call("c-garden", "garden", 0, "ask", "Should the week start today or on Monday?", ago: 42 * m, ["options": ["Today", "Monday"], "words": ["head": "Should the week start today or on Monday?", "about": ["You see the next seven days", "The week stays still, and today moves"]]])
         w.session("recipe", 0, "Import a recipe from a photo", "claude", "card", ago: 31 * m, branch: "photo-import")
         w.call("c-recipe", "recipe", 0, "approve", "Install the photo reader", ago: 31 * m, ["command": "npm install photo-reader", "cwd": "/made-up/recipe", "why": "Install the photo reader?"])
         w.work("photo", "w-photo", "Group photos by place", "ready", ago: 24 * m, more: ["readyAt": iso(24 * m), "allProven": true, "proven": 1, "total": 1, "result": ["title": "Your photos are grouped by place", "line": "312 photos in 18 places."],
-            "checks": [["text": "Every photo is in a place", "frozen": true, "proven": true, "proof": ["kind": "test", "state": "proven", "at": iso(1500)]]], "steps": [["name": "Read where each photo was taken", "state": "done", "n": 1], ["name": "Group them by place", "state": "done", "n": 2, "res": "18 places"]]])
+            "checks": [["key": "k1", "text": "Every photo is in a place", "frozen": true, "proven": true, "proof": ["kind": "test", "state": "proven", "at": iso(1500)]]], "steps": [["name": "Read where each photo was taken", "state": "done", "n": 1], ["name": "Group them by place", "state": "done", "n": 2, "res": "18 places"]]])
         w.session("trip", 0, "Split the hotel between us", "codex", "card", ago: 18 * m)
         w.call("c-trip", "trip", 0, "ask", "Should the hotel count per person or per room?", ago: 18 * m, ["options": ["Per person", "Per room"]])
         w.session("band", 0, "A page for the spring dates", "claude", "card", ago: 12 * m)
-        w.call("c-band", "band", 0, "pick", "Which photo goes at the top?", ago: 12 * m, ["variants": [["label": "On stage"], ["label": "The van"]]])
+        w.call("c-band", "band", 0, "pick", "Which photo goes at the top?", ago: 12 * m, ["variants": [["label": "On stage"], ["label": "The van"]], "words": ["head": "Which photo goes at the top?", "recommended": ["index": 1, "letter": "B", "name": "The van", "line": "Recommended: the van.", "because": "It shows all five of you."]]])
         w.work("garden", "w-plan", "Show the week as one list", "unstarted", ago: 5 * m, more: ["startedAt": NSNull(), "createdAt": iso(5 * m), "unstarted": true])
         for (i, x) in ["Bigger buttons on the phone", "Fix the search", "Sort by date", "A print page"].enumerated() {
             w.work(["garden", "recipe", "photo", "book"][i], "w-done\(i)", x, "accepted", more: ["accepted": ["at": iso(Double(i + 1) * 60)]])
@@ -79,7 +81,7 @@ private struct NDWorld {
     static func asked() -> NDWorld {
         var w = NDWorld()
         w.session("garden", 0, garden, "claude", "card", ago: 9 * m, branch: "watering")
-        w.call("c-week", "garden", 0, "ask", "Should the week start today or on Monday?", ago: 9 * m, ["options": ["Today", "Monday"], "words": ["head": "Should the week start today or on Monday?"]])
+        w.call("c-week", "garden", 0, "ask", "Should the week start today or on Monday?", ago: 9 * m, ["options": ["Today", "Monday"], "words": ["head": "Should the week start today or on Monday?", "about": ["You see the next seven days", "The week stays still, and today moves"]]])
         w.session("recipe", 0, "Import a recipe from a photo", "claude", "card", ago: 4 * m)
         w.call("c-look", "recipe", 0, "pick", "Which card reads best?", ago: 4 * m, ["variants": [["label": "Large photo"], ["label": "Steps first"]]])
         w.session("photo", 0, "Group photos by place", "codex", "card", ago: 1 * m)
@@ -94,7 +96,7 @@ private struct NDWorld {
     static var pastAll: [[String: Any]] {
         [past("p1", "The reminder comes twice", "garden", 20 * m, "claude", "reminders", copy: true), past("p2", "Import a recipe from a photo", "recipe", 1 * d, "claude", "photo-import"), past("p3", "Print the planting calendar", "garden", 2 * d, "codex"),
          past("p4", "Group photos by place", "photo", 3 * d, "codex"), past("p5", "A page for the spring dates", "band", 6 * d, "claude"), past("p6", "Names for the seed list", "garden", 6.2 * d, "claude", state: "running"),
-         past("p7", "Sketch a new home page", nil, 7 * d, "claude", folder: "/made-up/Studio site"), past("p8", "An old folder", nil, 8 * d, "codex", state: "gone", folder: "/made-up/gone"),
+         past("p7", "Sketch a new home page", nil, 7 * d, "claude", folder: "/made-up/Studio site"), past("p8", "An old folder", nil, 8 * d, "codex", state: "gone", folder: "/made-up/Seed swap"),
          past("p9", "Shorter steps", "recipe", 9 * d, "claude"), past("p10", "Cook for more people", "recipe", 9.5 * d, "codex"), past("p11", "Faster start", "photo", 10 * d, "claude"), past("p12", "Hide the done tasks", "garden", 11 * d, "claude")]
     }
     static let chat: [String: Any] = ["ok": true, "items": [
@@ -199,6 +201,7 @@ extension SelfTestBoard {
         check("nd_past_read", wait(5) { d.nd.past.rows.count == 12 }, "\(d.nd.past.rows.count) \(d.nd.past.error ?? "")")
         ndBusy()
         ndAsked()
+        ndCarried()
         ndQuiet()
         ndPast()
         d.pinned = nil
@@ -213,6 +216,8 @@ extension SelfTestBoard {
         check("nd_waits_oldest_first", d.nd.order == ["call:c-garden", "call:c-recipe", "work:w-photo", "call:c-trip", "call:c-band"], d.nd.order.joined(separator: " "))
         check("nd_one_open", d.nd.open == "call:c-garden" && d.rows["call:c-garden"]?.window != nil && d.nd.order.dropFirst().allSatisfy { d.rows["line:\($0)"]?.window != nil && d.rows[$0]?.window == nil }, d.nd.open ?? "none")
         let line = d.rows["line:call:c-recipe"]
+        let about = d.rows["call:c-garden"].map { self.keyRows($0).map { $0.sub ?? "" } } ?? []
+        check("nd_choice_about", about == ["You see the next seven days", "The week stays still, and today moves"], "\(about)")
         check("nd_line_says", says("Recipe box", line) && says("Allow a command", line) && says("31 min", line), drawn(line).map(\.stringValue).joined(separator: ", "))
         // A finished task counts; a plan ready to start stands apart and does not.
         check("nd_count", d.nd.shown.count == 5 && d.rows["desk"].map { says("5", $0) } == true && findA11y(d.nd.wait) { $0 == "Waiting for you, 5" }, "\(d.nd.shown.count)")
@@ -232,6 +237,8 @@ extension SelfTestBoard {
         size(1100, 720)
         let b2 = frame(d.rows["nd:box"]), r2 = frame(d.rows["call:c-garden"])
         check("nd_frame_1100", d.ndRail && abs(b2.minY - 70) < 1.5 && abs(b2.minX - 96) < 1.5 && abs(b2.width - 564) < 3 && abs(r2.width - 384) < 3 && abs(r2.minY - 126) < 1.5 && d.rows["project:garden"]?.window == nil && d.rows["projects"]?.window != nil, "box \(b2) right \(r2)")
+        let dots = frame(d.rows["footMenu"]), gear = frame(d.rows["settings"])
+        check("nd_dots_over_gear", dots.height >= 28 && dots.maxY <= gear.minY && abs(dots.midX - gear.midX) < 1 && gear.maxY <= 712, "dots \(dots) gear \(gear)")
         size(1440, 900)
         // A press opens one where it is and folds the other where it was.
         let before = d.nd.order
@@ -253,13 +260,35 @@ extension SelfTestBoard {
         w.session("run", 0, "Count the hills", "claude", "card", ago: 300 * NDWorld.m)
         w.call("c-new", "run", 0, "ask", "Feet or metres?", ago: 300 * NDWorld.m, ["options": ["Feet", "Metres"]])
         put(w)
+        check("nd_below_says", d.rows["nd:below"].map { !$0.isHidden } == true || frame(d.rows["line:call:c-new"]).maxY < 900, "\(frame(d.rows["line:call:c-new"]))")
         check("nd_new_goes_last", d.nd.order.last == "call:c-new" && d.nd.open == "call:c-band", d.nd.order.joined(separator: " "))
+        // Drawn anew, that same one is where its wait puts it: first. The order is the wait's, and only holds while it is looked at.
+        let kept = (d.nd.order, d.nd.open)
+        d.nd.order = []; d.nd.open = nil; d.ndAgain(); settle(0.3)
+        check("nd_drawn_anew_longest_first", d.nd.order.first == "call:c-new" && d.nd.open == "call:c-new", d.nd.order.joined(separator: " "))
+        d.nd.order = kept.0; d.nd.open = kept.1; w = NDWorld.busy(); put(w)
         // The finished one: its result, its steps, Accept, which posts.
         if let l = d.rows["line:work:w-photo"] { click(l) }
         settle(0.4)
         let r = d.rows["work:w-photo"]
         check("nd_result", says("Your agent finished", r) && says("Your photos are grouped by place", r) && d.buttons.contains { $0.key.hasPrefix("accept:") && $0.value.window != nil }, drawn(r).map(\.stringValue).prefix(12).joined(separator: " | "))
+        let pr = d.rows["proof:w-photo:0"]
+        check("nd_result_checks", says("Every photo is in a place", pr) && !drawn(r).contains { ["TEST", "proven", "Each step's proof"].contains($0.stringValue) } && d.buttons["accOpen:w-photo"]?.title == "See what was checked", drawn(r).map(\.stringValue).joined(separator: " | "))
         shots("result", [(1440, 900)])
+        push(d.buttons["accOpen:w-photo"])
+        check("nd_result_opens", drawn(d.rows["work:w-photo"]).contains { $0.stringValue.hasPrefix("Checked with a test") } && d.buttons["accOpen:w-photo"]?.title == "Hide what was checked", "")
+        shots("result-open", [(1440, 900)])
+        push(d.buttons["accOpen:w-photo"])
+        if let p = d.rows["proof:w-photo:0"] { click(p) }
+        settle(0.4)
+        check("nd_proof_opens", d.selectedProof != nil && drawn(d.detail).contains { $0.stringValue.contains("Every photo is in a place") && $0.visibleRect.height > 10 }, d.log.suffix(2).joined(separator: " | "))
+        shots("proof", [(1440, 900)])
+        _ = d.escape(); _ = d.escape(); settle(0.3)
+        // Accept posts, once.
+        board.hub.testPostAnswers["/api/works/accept"] = (200, ["ok": true])
+        if let l = d.rows["line:work:w-photo"] { click(l); settle(0.3) }
+        push(d.buttons["accept:w-photo"])
+        check("nd_accept_posts", board.hub.sentBodies.filter { $0.path == "/api/works/accept" && $0.body["id"] as? String == "w-photo" }.count == 1 && wait(2) { d.log.contains("accepted w-photo") }, d.log.suffix(3).joined(separator: " | "))
         // An answer is posted from its card, and the next one that waits opens.
         if let l = d.rows["line:call:c-garden"] { click(l) }
         settle(0.3)
@@ -309,10 +338,42 @@ extension SelfTestBoard {
         let q = "Should the week start today or on Monday?", at = drawn().filter { $0.stringValue == q }
         check("nd_question_once", at.count == 1 && d.detail.map { x in at.allSatisfy { $0.isDescendant(of: x) } } == true, "\(at.count) times")
         check("nd_still_counted", d.rows["desk"].map { says("3", $0) } == true && d.nd.order.count == 3, "")
-        let box = d.fields["say:\(k)"]
-        check("nd_question_at_end", at.first.map { frame($0).minY > frame(d.chat?.view).maxY - 2 } == true && box?.window != nil, "question \(frame(at.first)) chat \(frame(d.chat?.view))")
+        func bands() -> Int { var n = 0; func walk(_ v: NSView) { if let b = v as? Box, b.fill == "you-t", b.window != nil, !b.isHiddenOrHasHiddenAncestor { n += 1 }; v.subviews.forEach(walk) }; walk(d); return n }
+        // One question open, one place to type: the others are lines, the reply box gives its place to the question.
+        check("nd_question_at_end", at.first.map { frame($0).minY > frame(d.chat?.view).maxY - 2 } == true && d.fields["say:\(k)"]?.window == nil && d.fields["c-week"]?.window != nil, "question \(frame(at.first)) chat \(frame(d.chat?.view))")
+        check("nd_one_question_open", bands() == 1 && d.nd.open == nil && d.rows["line:call:c-look"]?.window != nil && d.rows["line:call:c-photo"]?.window != nil && findA11y(d.nd.wait) { $0 == "Also waiting for you, 2" }, "\(bands()) open \(d.nd.open ?? "none")")
         check("nd_box_stays", abs(frame(d.rows["nd:box"]).minY - 78) < 1.5 && d.rows["nd:past"]?.window != nil && frame(d.detail).maxY < 880, "\(frame(d.rows["nd:box"])) detail \(frame(d.detail))")
-        shots("question-in-chat")
+        shots("A6q")
+        // One of the others pressed opens there; this one folds to a line, and a press on it folds the other back.
+        if let l = d.rows["line:call:c-photo"] { click(l) }
+        settle(0.4)
+        check("nd_other_opens_this_folds", bands() == 1 && d.nd.open == "call:c-photo" && d.rows["nd:asksHere"]?.window != nil && says("Waiting for your answer", d.detail) && !says(q) && d.fields["say:\(k)"]?.window == nil && d.selectedSession == k, "\(bands()) \(d.nd.open ?? "none")")
+        shots("question-folded", [(1440, 900)])
+        if let l = d.rows["nd:asksHere"] { click(l) }
+        settle(0.4)
+        check("nd_question_back", bands() == 1 && d.nd.open == nil && says(q, d.detail) && d.rows["line:call:c-photo"]?.window != nil, "\(bands())")
+        // A picture pasted on the answer's box goes with it: saved, shown over the words, its place in the answer.
+        board.hub.testPostAnswers["/api/inbox/garden"] = (200, ["ok": true, "path": "/made-up/garden/.inbox/sun map.png"])
+        let png = NSImage(size: NSSize(width: 40, height: 30), flipped: false) { r in NSColor.orange.setFill(); r.fill(); return true }.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) } ?? Data()
+        let pb = NSPasteboard(name: NSPasteboard.Name("nd-test")); pb.clearContents(); pb.setData(png, forType: .png)
+        let pasted = DeskAttach.items(pb)
+        (d.fields["c-week"] as? DeskSayField)?.onPictures?(pasted)
+        check("nd_picture_on_answer", pasted.count == 1 && wait(3) { DeskAttach.picks[k]?.first?.path != nil }, "\(pasted.count) \(DeskAttach.picks[k]?.count ?? -1)")
+        settle(0.3)
+        picture("nd-answer-picture-1440-dark.png")
+        var drop: DeskDropRow?
+        func well(_ v: NSView) { if let r = v as? DeskDropRow { drop = r }; v.subviews.forEach(well) }
+        if let x = d.detail { well(x) }
+        check("nd_answer_takes_drop", drop?.onItems != nil && drop?.registeredDraggedTypes.contains(.fileURL) == true, "")
+        // Words typed in the reply box before it asked are kept, and there once it is answered.
+        d.drafts["say:\(k)"] = "After that, the colours"
+        if let f = d.fields["c-week"] as? DeskSayField { f.stringValue = "From today"; f.onChange?("From today"); f.onSubmit?("From today") }
+        settle(0.4)
+        let ans = board.hub.sentBodies.last { $0.path == "/api/checkpoints/answer" }?.body
+        check("nd_answer_with_picture", ans?["id"] as? String == "c-week" && ans?["text"] as? String == "From today /made-up/garden/.inbox/sun\\ map.png" && DeskAttach.picks[k] == nil, "\(ans ?? [:])")
+        check("nd_reply_box_back", wait(3) { d.fields["say:\(k)"]?.window != nil && d.fields["say:\(k)"]?.stringValue == "After that, the colours" }, d.fields["say:\(k)"]?.stringValue ?? "no box")
+        d.drafts["say:\(k)"] = nil
+        Notices.shared.unanswer("c-week"); d.ndAgain(); settle(0.4)
         // A smaller window keeps the whole question in sight, at the conversation's foot.
         size(1100, 720); settle(0.4)
         func asks(_ v: NSView) -> DeskCallsScroll? { v as? DeskCallsScroll ?? v.subviews.lazy.compactMap { asks($0) }.first }
@@ -325,6 +386,104 @@ extension SelfTestBoard {
         check("nd_closes", wait(2) { d.detail == nil && d.selectedSession == nil }, "")
     }
 
+    /// What the Desk before did and this one keeps, each pressed here: a command approved and refused, a request
+    /// allowed, a password typed, Seen, a picture up close with the recommended one marked, Esc, Undo, the usage and the
+    /// checker in the menu, the card after a restart.
+    private func ndCarried() {
+        let hub = board.hub
+        func last() -> [String: Any] { hub.sentBodies.last { $0.path == "/api/checkpoints/answer" }?.body ?? [:] }
+        func open(_ k: String) { if d.nd.open != k, let l = d.rows["line:\(k)"] { click(l); settle(0.3) } }
+        fresh()
+        hub.testPostAnswers["/api/checkpoints/answer"] = (200, ["ok": true])
+        var w = NDWorld.asked()
+        w.session("recipe", 1, "Share the shopping list", "claude", "card", ago: 3 * NDWorld.m)
+        w.call("c-run", "recipe", 1, "approve", "Install the photo reader", ago: 3 * NDWorld.m, ["command": "npm install photo-reader", "cwd": "/made-up/recipe", "why": "Install the photo reader?"])
+        w.session("book", 0, "Find books by author", "claude", "card", ago: 2.5 * NDWorld.m)
+        w.call("c-allow", "book", 0, "permission", "Run the tests?", ago: 2.5 * NDWorld.m, ["permission": ["command": "npm test"], "words": ["head": "Run the tests?", "permission": ["command": "npm test", "once": "Allow once", "refuse": "Refuse", "edit": "Edit, then allow", "session": ["before": "Allow ", "rule": "npm test", "after": " from now on", "sub": "Until this conversation ends"]]]])
+        w.session("trip", 0, "Split the hotel between us", "codex", "card", ago: 2 * NDWorld.m)
+        w.call("c-pass", "trip", 0, "secret", "The password of the booking site", ago: 2 * NDWorld.m, ["secret": ["to": "input"], "words": ["head": "The password of the booking site", "kind": "secret", "whoMid": "Codex", "secret": ["noun": "password", "to": "input"]]])
+        w.raw = ["checker": ["on": true, "assistant": "claude", "model": "sonnet"] as [String: Any], "usage": ["title": "Plan usage", "sub": "", "assistants": []] as [String: Any], "restart": ["phase": "offer", "restartedAt": NDWorld.iso(600), "rows": [["key": "garden/x", "project": "Garden planner", "title": "Print the calendar", "state": "left"]],
+                 "call": ["left": 1, "kind": "Your computer restarted", "stopped": "1 conversation stopped", "question": "Continue the conversation that was running?", "list": "Garden planner", "resumeAll": "Continue", "review": "Look first", "dismiss": "Dismiss"]] as [String: Any]]
+        put(w)
+        open("call:c-run")
+        check("nd_kept_approve_shown", drawn(d.rows["call:c-run"]).contains { $0.stringValue.contains("npm install photo-reader") } && d.buttons["call:c-run:approve"]?.window != nil && d.buttons["call:c-run:deny"]?.window != nil, "")
+        // Seen after it was looked at a second.
+        let s = d.seenCalls["call:c-run"]?.key ?? "none"
+        let off = DeskView.seenOff
+        DeskView.seenOff = false
+        d.seenTick(); d.seenTick(now: Date()); check("nd_kept_seen_not_at_once", !d.log.contains("seen \(s)"), "")
+        d.seenTick(now: Date(timeIntervalSinceNow: 2.5))
+        DeskView.seenOff = off
+        check("nd_kept_seen", d.log.contains("seen \(s)"), "\(s): \(d.log.suffix(3))")
+        shots("command", [(1440, 900)])
+        push(d.buttons["call:c-run:approve"])
+        check("nd_kept_approve", last()["id"] as? String == "c-run" && last()["approve"] as? Bool == true, "\(last())")
+        open("call:c-allow")
+        push(d.buttons["call:c-allow:edit"])
+        settle(0.3)
+        check("nd_kept_edit_allow", d.fields["edit:c-allow"]?.stringValue == "npm test", d.fields["edit:c-allow"]?.stringValue ?? "no field")
+        push(d.buttons["call:c-allow:session"])
+        check("nd_kept_permission", last()["id"] as? String == "c-allow" && last()["allow"] as? String == "session", "\(last())")
+        open("call:c-pass")
+        let sc = d.checkpointCards["c-pass"]?.last
+        check("nd_kept_secret_shown", sc?.window != nil && sc?.secret?.field is NSSecureTextField, "")
+        shots("password", [(1440, 900)])
+        let sd = d.checkpointCards["c-pass"]?.last
+        if let f = sd?.secret?.field { window.makeFirstResponder(f); f.currentEditor()?.insertText("tulips and rain"); settle(0.1); sd?.sendSecret() }
+        settle(0.3)
+        check("nd_kept_secret", last()["id"] as? String == "c-pass" && last()["secret"] as? String == "(15 characters)", "\(last())")
+        // A picture to pick: large, with the recommended one said; Esc closes it, the card still open.
+        put(NDWorld.busy())
+        hub.testCheckpoints = NDWorld.busy().calls
+        open("call:c-band")
+        let marked = (0..<2).map { (d.buttons["call:c-band:pick:\($0)"] as? DeskKeyRow)?.recommended ?? false }
+        check("nd_kept_recommended", marked == [false, true] && findLabel(d.rows["call:c-band"] ?? d) { $0.contains("Recommended: the van.") }, "\(marked)")
+        d.tiles["call:c-band:1"]?.onClick?()
+        settle(0.4)
+        check("nd_kept_enlarge", d.log.contains("pick picture c-band 1"), d.log.suffix(2).joined(separator: " | "))
+        picture("nd-pick-large-1440-dark.png")
+        esc(); if board.front != .tab { esc() }
+        settle(0.4)
+        check("nd_kept_esc_picture", d.nd.open == "call:c-band" && d.rows["call:c-band"]?.window != nil && d.ndHere, "")
+        hub.testCheckpoints = nil
+        // Esc on an open conversation closes it.
+        d.openChat(NDWorld.busy().key("garden")); settle(0.3)
+        check("nd_kept_esc_conversation", d.escape() && d.detail == nil && d.ndHere, "")
+        // The answered line with its Undo.
+        var undone = false
+        Notices.shared.answered["c-old"] = Notices.Answered(id: "c-old", project: "Garden planner", projectId: "garden", session: nil, title: "Dates", said: "Monday", picked: false, at: Date(), decision: Notices.Decision(ids: ["d1"], scope: nil, quote: "The week starts on Monday", until: Date(timeIntervalSinceNow: 20), undoneAt: nil, undo: { undone = true }, show: nil), line: "")
+        d.ndAgain(); settle(0.3)
+        push(d.buttons["undo:c-old"])
+        check("nd_kept_undo", undone, "")
+        Notices.shared.unanswer("c-old")
+        // The card after a restart, and the menu's usage.
+        put(w)
+        open(DeskView.restartKey)
+        check("nd_kept_restart", d.buttons["restart:all"]?.window != nil && d.buttons["restart:review"]?.window != nil && d.buttons["restart:dismiss"]?.window != nil && d.rows["line:\(DeskView.restartKey)"]?.window == nil, d.nd.order.joined(separator: " "))
+        shots("restart", [(1440, 900)])
+        let items = d.current.map { d.ndFootMenu($0).items.map(\.title) } ?? []
+        check("nd_kept_menu", items.contains("Usage") && items.contains("Updates") && items.contains("Your phone") && items.contains { $0.hasPrefix("Checks finished tasks") }, items.joined(separator: ", "))
+        if let m = d.current.map({ d.ndFootMenu($0) }), let i = m.items.firstIndex(where: { $0.title == "Usage" }) { m.performActionForItem(at: i) }
+        check("nd_kept_usage", wait(2) { d.usagePop?.isShown == true }, "")
+        d.usagePop?.close()
+        settle(0.2)
+    }
+
+    /// The halo round the focused box as the window server draws it: the ground beside the box is bluer than further out.
+    private func ndHalo() {
+        if let f = d.fields["nd:box"] { window.makeFirstResponder(f) }
+        settle(0.5)
+        guard let f = d.fields["nd:box"], let img = windowImage() else { return check("nd_halo_drawn", false, "no picture of the window") }
+        var v: NSView? = f
+        while let x = v, !(x is NDFocusBox) { v = x.superview }
+        let b = frame(v), s = CGFloat(img.width) / d.bounds.width, rep = NSBitmapImageRep(cgImage: img)
+        func blue(_ x: CGFloat, _ y: CGFloat) -> CGFloat { rep.colorAt(x: Int(x * s), y: Int(y * s)).map { $0.blueComponent - $0.redComponent } ?? 0 }
+        let rows = stride(from: 0.5, through: 12.5, by: 1).map { blue(b.minX - CGFloat($0), b.midY) }
+        let near = rows[2], far = rows[10]
+        check("nd_halo_drawn", near > far + 0.02 && blue(b.midX, b.maxY + 2.5) > far + 0.02 && blue(b.midX, b.minY - 2.5) > far + 0.02 && blue(b.maxX + 2.5, b.midY) > far + 0.02, rows.map { String(format: "%.3f", $0) }.joined(separator: " "))
+        check("nd_halo_four_points", rows[3] > far + 0.02 && rows[5] < far + 0.01, rows.map { String(format: "%.3f", $0) }.joined(separator: " "))
+    }
+
     /// A2: nothing waits, nothing works.
     private func ndQuiet() {
         fresh()
@@ -335,6 +494,7 @@ extension SelfTestBoard {
         check("nd_empty_says", drawn().contains { $0.stringValue.hasPrefix("Nothing yet. When an agent needs you") } && drawn().contains { $0.stringValue.hasPrefix("Nothing yet. Tasks you have checked") }, "")
         check("nd_past_five", (1...5).allSatisfy { d.rows["past:p\($0)"]?.window != nil } && d.rows["past:p6"]?.window == nil && d.buttons["nd:seeAll"]?.title == "See all 12", d.buttons["nd:seeAll"]?.title ?? "none")
         check("nd_side_tasks", d.rows["task:past:p1"]?.window != nil && d.rows["task:past:p1"].map { says("reminders", $0) } == true && d.rows["project:garden"].map { says("4 tasks", $0) } == true, drawn(d.rows["project:garden"]).map(\.stringValue).joined(separator: ","))
+        ndHalo()
         shots("A2", [(1440, 900), (1100, 720), (1920, 1200)])
         // More: its search finds one, Return picks it.
         if let m = d.rows["nd:more"] { click(m) }

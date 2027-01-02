@@ -264,8 +264,10 @@ export function describe(project, primary, state, now) {
       const q = (d && d.question) || st.message || null;
       out.headline = q || 'A choice is open on screen.';
       out.line = q || 'A choice is open on screen';
-      out.quick = d ? d.options.map((o) => ({ label: o.label, choice: o.n })) : [];
-      out.dialog = d ? d.lines : null;
+      out.quick = d ? d.options.map((o) => ({ label: o.label, choice: o.n, ...(o.sub ? { sub: o.sub } : {}) })) : [];
+      // What a choice means goes under it, not among the dialog's own lines.
+      const subs = d ? d.options.map((o) => o.sub).filter(Boolean).join(' ') : '';
+      out.dialog = d ? d.lines.filter((l) => !subs.includes(l)) : null;
     } else if (st.state === 'asked') {
       out.question = st.question;
       out.headline = lastPara.length > 600 ? st.question : lastPara;

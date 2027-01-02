@@ -155,6 +155,9 @@ person never needs to come back to your chat.
 
       ravenry ask --wait $'Add the new tilt to the game now?\nMerges feat/tilt into main, 3 commits.' --option "Add it" --option "Not yet"
 
+- **Say what an answer means** when its few words are not enough, in one
+  short line under it: ` + "`--about A=\"The week starts in full sun\"`" + ` (A is
+  the first ` + "`--option`" + `; repeat it for the others).
 - **Say which you recommend.** When you have a view, mark it, with why in
   one line: ` + "`--recommended B --because \"It never names a chord wrong\"`" + `
   (B is the second ` + "`--option`" + `; a number or the option's text works too).

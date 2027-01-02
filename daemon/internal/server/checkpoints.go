@@ -156,6 +156,9 @@ func (c *conn) checkNew(r proto.CheckpointNewRequest) (proto.Checkpoint, time.Du
 	if len(r.Env) > 0 && r.Kind != kindApprove {
 		return zero, 0, bad("env is for an approve: the variables its command runs with")
 	}
+	if len(r.About) > 0 && r.Kind != kindAsk {
+		return zero, 0, bad("about is for an ask: what each of its options means")
+	}
 	switch r.Kind {
 	case kindAsk:
 		if noRun || r.Secret != nil {
@@ -178,7 +181,11 @@ func (c *conn) checkNew(r proto.CheckpointNewRequest) (proto.Checkpoint, time.Du
 		if err != nil {
 			return zero, 0, err
 		}
-		cp.Options, cp.FreeText, cp.Recommended = opts, r.FreeText, rec
+		about, err := checkAbout(r.About, len(opts))
+		if err != nil {
+			return zero, 0, err
+		}
+		cp.Options, cp.About, cp.FreeText, cp.Recommended = opts, about, r.FreeText, rec
 		if rec != nil {
 			cp.Because = r.Because
 		}

@@ -786,7 +786,7 @@ export function callCard(x, o) {
       foot = `<div class="dk-own">${KI.ask}<span><b>${esc(own.lead || '')}</b> ${esc(own.text || '')}</span></div>`;
     } else if (cp.kind === 'ask') {
       const opts = cp.options || [];
-      body = `<div class="dk-q">${esc(q)}</div>${note}${recLine(w)}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), busy, rec: k === recOf(w) })))}`;
+      body = `<div class="dk-q">${esc(q)}</div>${note}${recLine(w)}${rows(opts.map((op, k) => row(`data-dk="choice" data-dk-key="${K}" data-dk-cp="${id}" data-k="${k}"`, op, { key: letterOf(k), sub: (w.about && w.about[k]) || '', busy, rec: k === recOf(w) })))}`;
       if (cp.free_text !== false || !opts.length) say = ownWords(x.key, o, 'cp-text', { opts: opts.length, extra: ` data-dk-cp="${id}"` });
     } else if (cp.kind === 'permission') {
       body = permissionBody(x, cp, w.permission || {}, o, busy);

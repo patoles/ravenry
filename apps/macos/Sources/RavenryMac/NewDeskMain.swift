@@ -367,7 +367,7 @@ extension DeskView {
 
     /// What stands over and under the chat in its card: its name, where it runs, what it does now; then the question it
     /// waits on and the box.
-    func ndChatParts(_ st: HubState, _ x: HubDeskSession, _ c: DeskChat, calls: NSView?, steering: NSView?, busy isBusy: Bool) -> (above: [NSView?], below: [NSView?]) {
+    func ndChatParts(_ st: HubState, _ x: HubDeskSession, _ c: DeskChat, calls: NSView?, asks: Bool, steering: NSView?, busy isBusy: Bool) -> (above: [NSView?], below: [NSView?]) {
         let s = st.find(x.key)?.session
         let past = nd.past.rows.first { $0["sessionId"] as? String == s?.sessionId && s?.sessionId != nil }
         c.agent = (s?.assistant, x.modelName)
@@ -382,6 +382,9 @@ extension DeskView {
         if !now.isEmpty { above.append(hstack(now, spacing: 8)) }
         if x.group == "moving", x.away == nil, let l = bgList(x, place: "chat:") { above.append(l) }
         above.append(ND.rule())
+        // The question takes the reply box's place (A6): one place to type. What was typed in it is kept (drafts) and is
+        // there again once the question is answered.
+        if asks { return (above, [calls]) }
         if let steering { return (above, [calls, steering]) }
         let key = "say:\(x.key)"
         let box = sayBox(key, x.away.map { t("desk.awayBox", ["machine": $0.machine]) } ?? t("nd.sayNext"), arrow: false) { [weak self] s in self?.sayTo(x, key: key, s) }

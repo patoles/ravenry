@@ -99,18 +99,50 @@ extension DeskView {
         return true
     }
 
+    /// The conversation open in the middle waits on the person: its question at its end, or a call open alone there.
+    func ndAsksHere(_ st: HubState) -> String? {
+        guard ndHere, detailShown else { return nil }
+        if let c = selectedCall { return c }
+        guard selected == nil, panelTab == .chat, let k = selectedSession, let x = anySession(st, k) else { return nil }
+        if x.group == "calls" { return k }
+        if DeskView.openCalls(st).contains(where: { $0["projectId"] as? String == x.project && $0["surfaceId"] as? String == x.surfaceId }) { return k }
+        return st.works.contains { w in w.gate != nil && w.project == x.project && w.liveSessions.contains { $0["surfaceId"] as? String == x.surfaceId } } ? k : nil
+    }
+    /// Its question folded to a line: one at the right is open in its stead.
+    func ndAsksFolded(_ st: HubState) -> Bool {
+        guard let k = ndAsksHere(st), let a = nd.aside, a.chat == k else { return false }
+        return ndWaits(st, shown(st, nil), DeskView.openCalls(st), st.deskSessions).contains { $0.key == a.key && !ndInChat($0) }
+    }
+    /// That line: a press opens the question again and folds the one at the right.
+    func ndAsksLine() -> NSView {
+        let p = ndLine([DeskMark("ask", "tx2", size: 16), yields(ND.text(t("nd.waitsYours"), "tx2")), Icon("down", "tx2", size: 12)], key: "nd:asksHere", height: 48, fill: "nd-field", a11y: t("nd.waitsYours")) { [weak self] in
+            guard let self else { return }
+            self.log.append("question here again")
+            self.nd.aside = nil
+            self.ndAgain()
+        }
+        p.setAccessibilityExpanded(false)
+        return p
+    }
+
     /// The column at the right, top to bottom.
     func ndRight(_ st: HubState, _ ws: [HubWork], _ calls: [[String: Any]], _ ds: [HubDeskSession]) -> [NSView] {
         let waits = ndWaits(st, ws, calls, ds)
         nd.shown = waits
         let here = waits.filter { !ndInChat($0) }
         // The one open: the one pressed while it waits, else the one that waited longest; it stays open until it goes.
-        if nd.open == nil || !here.contains(where: { $0.key == nd.open }) { nd.open = here.first?.key }
+        // With the question of the conversation in the middle open, all of them are lines, until one is pressed.
+        let asks = ndAsksHere(st)
+        if nd.aside != nil, nd.aside?.chat != asks || !here.contains(where: { $0.key == nd.aside?.key }) { nd.aside = nil }
+        if asks != nil { nd.open = nd.aside?.key }
+        else if nd.open == nil || !here.contains(where: { $0.key == nd.open }) { nd.open = here.first?.key }
         seenCalls = [:]
         var out: [NSView] = []
         let gap: CGFloat = ndRail ? 4 : 8
         let n = here.isEmpty ? nil : here.count
-        out.append(part("nd:waitHead", "\(n ?? 0)") { ND.slot(ndHead(t("nd.waiting"), n), 48) })
+        // One is in the conversation in the middle: these are the others.
+        let also = n != nil && here.count < waits.count
+        out.append(part("nd:waitHead", "\(n ?? 0)|\(also)") { ND.slot(ndHead(t(also ? "nd.alsoWaiting" : "nd.waiting"), n), 48) })
         out.append(ND.space(ndRail ? 8 : 16))
         // What was just answered here, with its Undo while it lasts; the sessions coming back after a restart.
         var said = answeredLines(st)
@@ -168,6 +200,10 @@ extension DeskView {
             guard let self else { return }
             self.log.append("wait open \(w.key)")
             self.nd.open = w.key
+            if let st = self.current, let c = self.ndAsksHere(st) {
+                // A call open alone in the middle goes back to its line; a conversation stays, its question folded.
+                if self.selectedCall != nil { self.workChosen(nil) } else { self.nd.aside = (c, w.key) }
+            }
             self.nd.fresh.remove(w.key)
             self.nd.reveal = w.key
             self.ndAgain()
@@ -200,7 +236,7 @@ extension DeskView {
         row.heightAnchor.constraint(equalToConstant: 36).isActive = true
         var head: [NSView?] = []
         if !inChat {
-            head.append(hstack([h.machine.map { hstack([ND.strong(h.project), DK.machineTag($0, kind: h.machineKind, away: h.away)], spacing: 8) } ?? ND.strong(h.project), spring(), Icon("chevron", "tx3", size: 12)], spacing: 8))
+            head.append(hstack([h.machine.map { hstack([ND.strong(h.project), DK.machineTag($0, kind: h.machineKind, away: h.away)], spacing: 8) } ?? (h.project.count > 40 ? DeskView.accText(h.project, 14, "tx", .semibold) as NSView : ND.strong(h.project)), spring(), Icon("chevron", "tx3", size: 12)], spacing: 8))
             if let tt = DK.ownTitle(h.project, h.title) { head.append(yields(ND.text(tt, "tx2"), fill: false)) }
         }
         if let a = h.away { head.append(hstack([Icon(a.mark, a.tint, size: 12), yields(ND.small(DK.awayHead(a), a.tint)), spring()], spacing: 4)) }
@@ -235,22 +271,12 @@ extension DeskView {
             items.append(DeskView.question(title))
             if let l = r["line"] as? String, !l.isEmpty { items.append(DeskView.note(l, 14)) }
         } else { items.append(DeskView.question(t("nd.isItRight"))) ; if let o = w.outcome, !o.isEmpty { items.append(DeskView.note(o, 14)) } }
-        if w.checks.contains(where: { $0["frozen"] as? Bool ?? true }) { items.append(proofTiles(w, columns: 2)); items.append(proofByLine(w)) }
+        if w.checks.contains(where: { $0["frozen"] as? Bool ?? true }) { items.append(ndChecks(w, open: open)) }
         if !w.steps.isEmpty {
-            var list: [NSView?] = []
-            for s in w.steps {
-                let skip = s["state"] as? String != "done"
-                var col: [NSView?] = [DeskView.accText(DeskView.nbsp(s["name"] as? String ?? ""), 14, skip ? "tx3" : "tx", .regular)]
-                if let r = s["res"] as? String, !r.isEmpty { col.append(DeskView.accText(DeskView.nbsp(r), 12, "tx2")) }
-                if open { col.append(accSub(s)) }
-                let line = hstack([AccMark.of(s), vstack(col, spacing: 4)], spacing: 12)
-                line.alignment = .top
-                list.append(line)
-            }
-            items.append(vstack(list, spacing: 8))
-            let more = ndLink(t(open ? "desk.less" : "desk.eachStepProof"), key: "accOpen:\(w.id)") { [weak self] in self?.toggleAcc(w.id) }
-            more.titleColor = "tx2"
-            items.append(hstack([more, spring()], spacing: 0))
+            items.append(ndSteps(w, open: open))
+        }
+        if !w.steps.isEmpty || !frozenChecks(w).isEmpty {
+            items.append(hstack([ndLink(t(open ? "nd.hideChecked" : "nd.seeChecked"), key: "accOpen:\(w.id)") { [weak self] in self?.toggleAcc(w.id) }, Icon(open ? "up" : "down", "link", size: 12), spring()], spacing: 4))
         }
         items.append(runsIn(w).map { DeskView.accText($0, 12, "tx2") })
         items.append(refusedWords(w, ["accept"]).map { DeskView.accText($0, 12, "bad") })
@@ -262,6 +288,43 @@ extension DeskView {
         var h = CallHead(kind: "nd.finished", mark: "check", work: w, alone: false, at: at, project: w.projectName, title: w.title)
         h.said = t("nd.bandFinished")
         return ndShell(h, items, key: "work:\(w.id)") { [weak self] in self?.ndOpen(work: w) }
+    }
+
+    /// What was checked: a line each, a tick and its words; what is not proven says how it stands. Its pictures as
+    /// pictures. Opened: how each was checked and by whom. A press on a line opens its proof whole.
+    func ndChecks(_ w: HubWork, open: Bool) -> NSView {
+        var list: [NSView?] = []
+        for (i, c) in frozenChecks(w).enumerated() {
+            let lk = DeskProof.look(c), key = c["key"] as? String ?? "", text = c["text"] as? String ?? ""
+            let ok = lk.state == "proven"
+            let mark: NSView = lk.state == "checking" ? DeskSpin() : ok ? Icon("check", "ok", size: 14) : lk.state == "failed" ? Icon("close", "bad", size: 14) : DK.dot("tx3", 8)
+            var col: [NSView?] = [DeskView.accText(DeskView.nbsp(text), 14, lk.state == "dropped" ? "tx3" : "tx", .regular)]
+            if !ok { col.append(ND.small(t("nd.check.\(lk.state)"), lk.state == "failed" ? "bad" : "tx2")) }
+            if let p = lk.pictures {
+                col.append(hstack((0..<min(p.n, 3)).map { n -> NSView in
+                    let th = DeskThumb(height: 72, maxWidth: 112, ring: "sheet-ring", ringWidth: 1)
+                    let u = "/api/works/proof/picture?id=\(p.id)&n=\(n)"
+                    if let img = host?.hub.picture(u, { [weak th] img in if let img { th?.image = img } else { th?.failed = true } }) { th.image = img }
+                    th.onPress = { [weak self, weak th] in if let img = th?.image { self?.showPicture(img, whole: u) } }
+                    th.setAccessibilityLabel(text)
+                    return th
+                } + [spring()], spacing: 8))
+            }
+            if open {
+                var how: [String] = [t("nd.how.\((c["proof"] as? [String: Any])?["kind"] as? String ?? "none")")]
+                if let ts = lk.tests { how.append(ts.after == 0 ? t("nd.testsPass") : t(ts.after == 1 ? "nd.testFails" : "nd.testsFail", ["n": "\(ts.after)"])) }
+                else if let n = (c["proof"] as? [String: Any])?["number"] as? [String: Any] { how.append(DeskProof.value(n)) }
+                if let at = (c["proof"] as? [String: Any])?["at"] as? String { how.append(When.clock(at)) }
+                col.append(DeskView.accText(how.filter { !$0.isEmpty }.joined(separator: ", "), 12, "tx2"))
+                for l in (c["proofs"] as? [[String: Any]] ?? []).compactMap({ $0["text"] as? String }) where !l.isEmpty { col.append(DeskView.accText(DeskView.nbsp(l), 12, "tx2")) }
+            }
+            let row = hstack([vstack([mark], spacing: 0, insets: NSEdgeInsets(top: 2, left: 0, bottom: 0, right: 0)), vstack(col, spacing: 4), spring(), Icon("chevron", "tx3", size: 12)], spacing: 12)
+            row.alignment = .top
+            let p = ndOpens(row, key: "proof:\(w.id):\(i)", fill: "card2", ring: nil, radius: 10, insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12), hover: "nd-tile", a11y: [text, DeskProof.stateWord(lk.state)].joined(separator: ", ")) { [weak self] in self?.openProof(w, key) }
+            list.append(p)
+        }
+        if open, let by = proofByLine(w) { list.append(by) }
+        return vstack(list, spacing: 4)
     }
 
     /// What was checked today, one line each; a press opens what it came to.

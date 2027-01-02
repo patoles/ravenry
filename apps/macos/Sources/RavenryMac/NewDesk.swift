@@ -137,6 +137,9 @@ final class NewDeskState {
     var order: [String] = []
     /// The one open on the right.
     var open: String?
+    /// One opened on the right while the conversation in the middle holds a question of its own: that question is folded
+    /// to a line for as long (never two open at once).
+    var aside: (chat: String, key: String)?
     /// What waited at the last build, as drawn (the self-tests read it).
     var shown: [NDWait] = []
     var fresh: Set<String> = []
@@ -197,7 +200,8 @@ extension DeskView {
         let inner = sideWNow - 25
         let ph = sidePages.frame.height
         sidePages.frame = NSRect(x: 12, y: DeskView.barH + 12, width: inner, height: ph)
-        foot.frame = NSRect(x: 12, y: H - 12 - 32, width: inner, height: 32)
+        let footH: CGFloat = rail ? 68 : 32
+        foot.frame = NSRect(x: 12, y: H - 12 - footH, width: inner, height: footH)
         nav.frame = NSRect(x: 12, y: sidePages.frame.maxY + (rail ? 4 : 16), width: inner, height: max(10, foot.frame.minY - 12 - sidePages.frame.maxY - (rail ? 4 : 16)))
         sideEdge.frame = NSRect(x: 12, y: nav.frame.minY - 1, width: inner, height: 1)
         sideFade.frame = NSRect(x: 12, y: nav.frame.maxY - 28, width: inner, height: 28)
@@ -257,7 +261,7 @@ extension DeskView {
     /// Everything of the new Desk's own its parts draw, for the Desk's signature.
     func ndSig(_ st: HubState) -> String {
         let n = nd
-        return [n.open ?? "", n.order.joined(separator: ","), "\(n.boxOpen)|\(n.boxProject ?? "")|\(n.boxNone)|\(n.pastOpen)|\(n.pastAll)|\(n.doneOpen)|\(n.moreProjects)|\(ndRail)",
+        return [n.open ?? "", n.aside.map { "\($0.chat)>\($0.key)" } ?? "", n.order.joined(separator: ","), "\(n.boxOpen)|\(n.boxProject ?? "")|\(n.boxNone)|\(n.pastOpen)|\(n.pastAll)|\(n.doneOpen)|\(n.moreProjects)|\(ndRail)",
                 n.folders.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ","), n.past.sig, n.pastShown ?? "", n.going.map { "\($0.id)|\($0.key ?? "")" } ?? "",
                 n.errors.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ","), "\(host?.phoneOpen() ?? false)|\(host?.machinesDot() == true)|\(Notices.shared.newCount)",
                 "\(Int(When.now().timeIntervalSince1970 / 60))"].joined(separator: "\u{1}")

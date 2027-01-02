@@ -478,10 +478,10 @@ struct HubDeskSession {
     var cards: [String] { raw["cards"] as? [String] ?? [] }
     /// The answers its call offers as buttons (hub/server/works.mjs callOptions): a question's, as words
     /// to type (`text`); a dialog's, as the option to pick (`choice`). Empty when the hub cannot tell them apart.
-    var options: [(label: String, text: String?, choice: Int?)] {
+    var options: [(label: String, text: String?, choice: Int?, sub: String?)] {
         (raw["options"] as? [[String: Any]] ?? []).compactMap { o in
             guard let l = o["label"] as? String, !l.isEmpty else { return nil }
-            return (l, o["text"] as? String, (o["choice"] as? NSNumber)?.intValue)
+            return (l, o["text"] as? String, (o["choice"] as? NSNumber)?.intValue, o["sub"] as? String)
         }
     }
     /// The person's own reply half typed in its prompt (never a question): sent or cleared from the Desk.

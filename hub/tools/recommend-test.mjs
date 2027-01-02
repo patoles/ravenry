@@ -9,6 +9,7 @@
 import './test-guard.mjs'; // first: keeps this test off the real ~/.ravenry
 import { cutMark, readMark, recommendedWords, recommendedAfter } from '../server/recommend.mjs';
 import { wordsOf } from '../server/cpwords.mjs';
+import { parseScreen } from '../server/screen.mjs';
 import { take, list, _reset } from '../server/checkpoints.mjs';
 
 let failed = 0;
@@ -64,6 +65,16 @@ is('worker question: its question words cut', wordsOf(held).question.options.map
 take({ id: 'd1', kind: 'pick', state: 'open', title: 'Which?', variants: pick.variants, recommended: 2, because: 'Plain.', created_at: '2026-12-01T10:00:00Z', expires_at: '2026-12-01T11:00:00Z' }, { daemon: 'local' });
 const d1 = list().find((c) => c.id === 'd1');
 is('the store keeps recommended and because', [d1.recommended, d1.because], [2, 'Plain.']);
+
+// What each choice means (ask --about, an agent's own question): one line under it, through the store.
+take({ id: 'ab1', kind: 'ask', state: 'open', title: 'Which day comes first?', options: ['Monday', 'Today'], about: ['The week stays still', 'You see the next seven days'], created_at: '2026-12-01T10:00:00Z', expires_at: '2026-12-01T11:00:00Z' }, { daemon: 'd' });
+is('about: the ask command\'s, kept and worded', wordsOf(list().find((c) => c.id === 'ab1')).about, ['The week stays still', 'You see the next seven days']);
+is('about: none said, none', wordsOf(ask).about, null);
+is('about: an agent\'s own question, its descriptions', wordsOf(held).about, ['One file', null]);
+is('about: a line that repeats its choice says nothing', wordsOf({ ...ask, options: ['60 cm', '80 cm'], about: ['60 cm', ''] }).about, null);
+const menu = (rows) => parseScreen(['', '─'.repeat(99), ' ☐ Board size ', '', 'Which board size?', '', ...rows, '─'.repeat(99), '  5. Chat about this', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'].join('\n')).dialog.options.map((o) => [o.label, o.sub || null]);
+is('about: read under each choice of its menu in the terminal', menu(['❯ 1. 60 cm', '     Fits a small table', '  2. 80 cm', '     The usual size, with room', '     for a border', '  3. Type something.']).slice(0, 3), [['60 cm', 'Fits a small table'], ['80 cm', 'The usual size, with room for a border'], ['Type something.', null]]);
+is('about: a choice whose own words wrap has none', menu([`❯ 1. ${'word '.repeat(18)}end`, '     wrapped again', '  2. Type something.'])[0][1], null);
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

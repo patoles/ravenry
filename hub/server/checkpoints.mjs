@@ -71,7 +71,7 @@ function save() {
 // is ever stored or shown.
 // `delivered` is the hub's own (deliver): how a card nobody waited on
 // reached its session.
-const FIELDS = ['id', 'kind', 'state', 'title', 'pane', 'assistant', 'options', 'free_text', 'command', 'cwd', 'why', 'warning', 'env', 'secret', 'drive', 'variants', 'created_at', 'expires_at', 'closed_at', 'reason', 'answered_in', 'nobody_waiting', 'answer', 'run', 'machine', 'daemon', 'delivered', 'permission', 'question', 'call', 'recommended', 'because'];
+const FIELDS = ['id', 'kind', 'state', 'title', 'pane', 'assistant', 'options', 'about', 'free_text', 'command', 'cwd', 'why', 'warning', 'env', 'secret', 'drive', 'variants', 'created_at', 'expires_at', 'closed_at', 'reason', 'answered_in', 'nobody_waiting', 'answer', 'run', 'machine', 'daemon', 'delivered', 'permission', 'question', 'call', 'recommended', 'because'];
 const DELIVERED = new Set(['session', 'ended', 'failed']);
 function clean(cp) {
   const out = {};
@@ -85,6 +85,7 @@ function clean(cp) {
     out.answer = { at: a.at, ...(a.choice != null ? { choice: a.choice, option: a.option } : {}), ...(a.text != null ? { text: a.text } : {}), ...(a.approved ? { approved: true } : {}), ...(typeof a.command === 'string' && a.command ? { command: a.command } : {}), ...(a.delivered ? { delivered: true } : {}), ...(a.declined ? { declined: true } : {}), ...(typeof a.allow === 'string' && a.allow ? { allow: a.allow } : {}), ...(a.pick && typeof a.pick === 'object' ? { pick: cleanPick(a.pick) } : {}), ...(typeof a.reason === 'string' && a.reason ? { reason: a.reason } : {}), ...(typeof a.act === 'string' && a.act ? { act: a.act.slice(0, 20) } : {}), ...(a.by ? { by: a.by } : {}) };
   }
   if (out.variants) out.variants = (Array.isArray(out.variants) ? out.variants : []).slice(0, 4).map((v) => ({ label: String(v && v.label || ''), path: String(v && v.path || ''), type: v && (v.type === 'html' || v.type === 'video') ? v.type : 'image', ...(Number.isFinite(v && v.size) ? { size: v.size } : {}), ...(v && typeof v.pane === 'string' ? { pane: v.pane } : {}), ...(v && typeof v.description === 'string' && v.description ? { description: v.description.slice(0, 200) } : {}) }));
+  if (out.about !== undefined) { const a = (Array.isArray(out.about) ? out.about : []).slice(0, 12).map((x) => (typeof x === 'string' ? x.slice(0, 200) : '')); if (a.some(Boolean)) out.about = a; else delete out.about; }
   if (out.permission) out.permission = cleanPermission(out.permission);
   if (out.call) out.call = cleanCall(out.call);
   if (out.question) out.question = cleanQuestion(out.question);

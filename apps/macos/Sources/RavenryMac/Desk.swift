@@ -111,6 +111,8 @@ typealias ProjectStatus = (words: String, color: String, rank: Int, since: Strin
 
 enum DK {
     static func caps(_ s: String, _ color: String = "tx2") -> NSTextField {
+        // The new Desk has no capitals: a small grey name.
+        if Fonts.four { return label(s, NSFont.systemFont(ofSize: 12, weight: .semibold), color == "tx3" ? "tx2" : color) }
         let l = label(s.uppercased(), Fonts.pt(11.5, .semibold), color)
         l.attributedStringValue = NSAttributedString(string: s.uppercased(), attributes: [.font: Fonts.pt(11.5, .semibold), .foregroundColor: Design.color(color), .kern: 0.8])
         return l
@@ -1045,7 +1047,7 @@ final class DeskView: Box {
     private var cardUI: [String: CardUI] = [:]
     /// The checkpoint cards of this build, by call, in the order built (a call's card in the column and in the panel):
     /// the one with the keyboard before the build gets it back after.
-    private var checkpointCards: [String: [CheckpointCard]] = [:]
+    var checkpointCards: [String: [CheckpointCard]] = [:]
     static var barH: CGFloat { newDesk ? ND.bar : 64 }
     static let pad: CGFloat = 28
     /// The middle column's least width: a Moving line with its project, its tags, Open its chat, its time and model.
@@ -2461,7 +2463,8 @@ final class DeskView: Box {
             self.signature = ""
             self.update(self.current)
         }
-        pop.show(relativeTo: anchor.convert(anchor.bounds, to: top), of: top, preferredEdge: .maxY)
+        if DeskView.newDesk { pop.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxX) }
+        else { pop.show(relativeTo: anchor.convert(anchor.bounds, to: top), of: top, preferredEdge: .maxY) }
         signature = ""
         update(current)
     }
@@ -2897,7 +2900,8 @@ final class DeskView: Box {
     /// another; `three`: three across (a failure's three answers).
     func keyRows(_ rows: [DeskKeyRow], three: Bool = false) -> NSView? {
         guard !rows.isEmpty else { return nil }
-        let short = rows.allSatisfy { $0.title.count <= 40 && $0.sub == nil }
+        // On the new Desk a short choice keeps its line under it side by side as well (A6).
+        let short = rows.allSatisfy { $0.title.count <= 40 && ($0.sub == nil || (DeskView.newDesk && ($0.sub?.count ?? 0) <= 60)) }
         return DeskKeyGrid(rows, maxCols: short ? (three ? 3 : 2) : 1, minW: 230)
     }
 
@@ -2907,6 +2911,12 @@ final class DeskView: Box {
     /// The option the agent recommends, by its index (the card's words), or nil.
     static func recommended(_ cp: [String: Any]) -> Int? {
         ((cp["words"] as? [String: Any])?["recommended"] as? [String: Any])?["index"] as? Int
+    }
+
+    /// What the n-th choice means, one short line under it (the card's words, `about`), or nil.
+    static func about(_ cp: [String: Any], _ n: Int) -> String? {
+        guard let a = (cp["words"] as? [String: Any])?["about"] as? [Any], n < a.count, let s = a[n] as? String, !s.isEmpty else { return nil }
+        return s
     }
 
     /// The line under the question (the recommended mark picture B): its letter on a blue tile, "Recommended: the notes
@@ -2965,6 +2975,41 @@ final class DeskView: Box {
     /// gave for it (`ph`).
     func ownWords(_ key: String, opts: Bool = true, ph: String? = nil, submit: @escaping (String) -> Void) -> NSView {
         sayBox(key, ph ?? t(opts ? "pdesk.sayInWords" : "pdesk.typeAnswer"), own: true, submit: submit)
+    }
+
+    /// The new Desk: the same box taking a picture or a file pasted or dropped on it, as the reply box does, since the
+    /// question stands in that box's place. It goes with the words: `paths` to a session asking, their places in the
+    /// words of a card's answer (as the hub writes them in a message).
+    func answerBox(_ key: String, _ x: HubDeskSession?, opts: Bool, ph: String? = nil, submit: @escaping (String, [DeskPick]) -> Void) -> NSView {
+        guard DeskView.newDesk, let x else { return ownWords(key, opts: opts, ph: ph) { submit($0, []) } }
+        let k = x.key
+        let send: (String) -> Void = { [weak self] said in
+            let picks = DeskAttach.picks[k] ?? []
+            if picks.contains(where: { $0.saving }) {
+                self?.log.append("attach answer waits \(k)")
+                DeskAttach.waiting[k] = { submit(said, DeskAttach.picks[k] ?? []) }
+                return
+            }
+            submit(said, picks)
+        }
+        let box = ownWords(key, opts: opts, ph: ph, submit: send)
+        guard let f = fields[key] else { return box }
+        f.onPictures = { [weak self] items in self?.attach(x, items) }
+        f.sendEmpty = { !(DeskAttach.picks[k] ?? []).isEmpty }
+        DeskAttach.boxes[k] = DeskPicksPlace(box, f)
+        if let strip = picksStrip(k) { DeskAttach.putOver(strip, in: box, field: f) }
+        let well = DeskDropRow(box)
+        well.onItems = { [weak self] items in self?.attach(x, items) }
+        return well
+    }
+    /// A card's answer with what was added: each file's place after the words.
+    static func withPicks(_ s: String, _ picks: [DeskPick]) -> String {
+        ([s.trimmingCharacters(in: .whitespacesAndNewlines)] + picks.compactMap(\.path).map { $0.replacingOccurrences(of: #"([^A-Za-z0-9_./~-])"#, with: #"\\$1"#, options: .regularExpression) }).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    /// The session a card was asked from, while it lives.
+    func askerOf(_ st: HubState, _ cp: [String: Any]) -> HubDeskSession? {
+        guard let p = cp["projectId"] as? String, let s = cp["surfaceId"] as? String else { return nil }
+        return anySession(st, "\(p)/\(s)")
     }
 
     /// A failure call's {reset} as this Mac says a time: "18:30", "tomorrow 09:00", "Fri 09:00".
@@ -3116,12 +3161,18 @@ final class DeskView: Box {
             let opts = cp["options"] as? [String] ?? []
             let rec = DeskView.recommended(cp)
             items.append(keyRows(opts.enumerated().map { n, o in
-                let r = keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
+                let r = keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), sub: DeskView.about(cp, n), busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
                 r.recommended = n == rec
                 return r
             }))
             if (cp["free_text"] as? Bool ?? true) || opts.isEmpty {
-                items.append(ownWords(id, opts: !opts.isEmpty) { [weak self] s in if self?.cardTooLong(id, s) == false { self?.answer(id, ["text": s], said: s) } })
+                let x = askerOf(st, cp)
+                items.append(answerBox(id, x, opts: !opts.isEmpty) { [weak self] s, picks in
+                    let words = DeskView.withPicks(s, picks)
+                    guard self?.cardTooLong(id, words) == false else { return }
+                    if let k = x?.key { DeskAttach.picks[k] = nil }
+                    self?.answer(id, ["text": words], said: s.isEmpty ? picks.map(\.name).joined(separator: ", ") : s)
+                })
             }
         case "approve":
             let why = (cp["why"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -3191,7 +3242,7 @@ final class DeskView: Box {
             if let ctx = host?.cardCtx() ?? nil {
                 let u = cardUI[id] ?? CardUI()
                 cardUI[id] = u
-                let c = CheckpointCard(cp, ui: u, ctx: ctx, key: id)
+                let c = CheckpointCard(cp, ui: u, ctx: ctx, key: id, bare: DeskView.newDesk)
                 c.fill = nil; c.ring = nil
                 checkpointCards[id, default: []].append(c)
                 items.append(c)
@@ -3302,7 +3353,7 @@ final class DeskView: Box {
         let subs = qw["options"] as? [[String: Any]] ?? []
         let rec = DeskView.recommended(cp)
         items.append(DeskKeyGrid(opts.enumerated().map { n, o in
-            let r = keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), sub: n < subs.count ? subs[n]["sub"] as? String : nil, busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
+            let r = keyRow("call:\(id):\(n)", o, key: DeskView.letter(n), sub: DeskView.about(cp, n) ?? (n < subs.count ? subs[n]["sub"] as? String : nil), busy: isBusy) { [weak self] in self?.answer(id, ["choice": n], said: o) }
             r.recommended = n == rec
             return r
         }, maxCols: 1, minW: 230))
@@ -3977,12 +4028,18 @@ final class DeskView: Box {
         items.append(keyRows(opts.enumerated().map { n, o in
             // A short answer whole, rather than its label cut short.
             let title = (o.label.hasSuffix("…") || o.label.hasSuffix("...")) && (o.text?.count ?? 99) <= 48 ? o.text ?? o.label : o.label
-            return keyRow("\(key):\(n)", title, key: DeskView.letter(n), busy: isBusy) { [weak self] in
+            return keyRow("\(key):\(n)", title, key: DeskView.letter(n), sub: o.sub, busy: isBusy) { [weak self] in
                 if let c = o.choice { self?.reply(x, ["choice": c], said: o.label, key: key) } else { self?.reply(x, ["text": o.text ?? o.label], said: o.label, key: key) }
             }
         }))
         if !dialog || opts.isEmpty {
-            items.append(ownWords(key, opts: !opts.isEmpty) { [weak self] s in if self?.sayTooLong(key, s) == false { self?.reply(x, ["text": s], said: s, key: key) } })
+            items.append(answerBox(key, x, opts: !opts.isEmpty) { [weak self] s, picks in
+                guard self?.sayTooLong(key, s) == false else { return }
+                var body: [String: Any] = ["text": s]
+                if !picks.isEmpty { body["paths"] = picks.compactMap(\.path) }
+                DeskAttach.picks[x.key] = nil
+                self?.reply(x, body, said: s.isEmpty ? picks.map(\.name).joined(separator: ", ") : s, key: key) { ok in if !ok, !picks.isEmpty { DeskAttach.picks[x.key] = picks } }
+            })
         }
         if isBusy { items.append(fixedLabel(t("desk.sending"), Fonts.pt(12), "tx3")) }
         // In its own chat: no "asked in its chat" and no link to the chat it is in (the sweep's notes, 2026-12-01).
@@ -4018,7 +4075,7 @@ final class DeskView: Box {
         let sigObj: [String: Any] = ["sel": selected ?? "", "pf": selectedProof ?? "", "call": selectedCall ?? "", "ss": selectedSession ?? "", "tab": panelTab == .chat,
                                      "x": x?.raw ?? NSNull(), "gone": heldGoneSince != nil, "ended": selectedSession.map { sessionEnded(st, $0) } ?? false, "c": allCalls, "w": allWs.map(\.raw), "ctx": partCtx(ids, skip: DeskView.panelSkips), "chat": chat?.key ?? "",
                                      "sw": st.work(selected)?.raw ?? NSNull(), "xw": x?.work.flatMap { st.work($0) }?.raw ?? NSNull(),
-                                     "out": proofOutput.keys.sorted(), "rst": selectedCall == DeskView.restartKey ? st.raw["restart"] ?? NSNull() : NSNull()]
+                                     "aside": ndHere && ndAsksFolded(st), "out": proofOutput.keys.sorted(), "rst": selectedCall == DeskView.restartKey ? st.raw["restart"] ?? NSNull() : NSNull()]
         // A chat's panel by its session (kept, hidden, while its chat is kept), else the one panel.
         let key = panelTab == .chat && x != nil && x?.program == false && selected == nil && selectedProof == nil ? "detail:chat:\(x?.key ?? "")" : "detail:"
         let old = parts[key]?.view
@@ -4060,6 +4117,8 @@ final class DeskView: Box {
         var body: DeskCallsScroll?
         if let w = st.work(selected), let k = selectedProof, w.checks.contains(where: { $0["key"] as? String == k }) {
             return proofDetail(st, w, k, close: close)
+        } else if let w = st.work(selected), DeskView.newDesk {
+            return ndWorkDetail(st, w)
         } else if let w = st.work(selected) {
             detailW = 440
             // Nobody started it (DeskUnstarted.swift): how it was made and when, never "started".
@@ -4361,9 +4420,11 @@ final class DeskView: Box {
         // appear inside chat, need to leave chat and find the card").
         // In a scroll of their own, as tall as they are up to 60% of the panel, never squeezed into what the panel leaves
         // (2026-12-07: a pick of three pictures and a long ask, cut at a fixed height, the words box over their answers).
-        let waiting = chatCalls(st, x)
+        // On the new Desk, folded to a line while one at the right is open (never two at once).
+        let folded = DeskView.newDesk && ndAsksFolded(st)
+        let waiting = folded ? [] : chatCalls(st, x)
         let calls: DeskCallsScroll? = waiting.isEmpty ? nil : DeskCallsScroll(waiting, spacing: 10, key: x.key)
-        let ndParts = DeskView.newDesk ? ndChatParts(st, x, c, calls: calls, steering: steering, busy: isBusy) : nil
+        let ndParts = DeskView.newDesk ? ndChatParts(st, x, c, calls: folded ? ndAsksLine() : calls, asks: folded || calls != nil, steering: steering, busy: isBusy) : nil
         let above: [NSView?] = ndParts?.above ?? [hstack(head, spacing: 6), DK.panelTitle(x.projectName, x.title, machine: x.machine, kind: x.machineKind, away: x.away), nowLine.isEmpty ? nil : hstack(nowLine, spacing: 7), working && x.away == nil ? bgList(x, place: "chat:") : nil, tabsRow(x, context: true), sep]
         let below: [NSView?] = ndParts?.below ?? [calls, sep2, steering ?? vstack([say, hstack(under, spacing: 8)], spacing: 10)]
         // The panel shown holds its chat already: its rows around the chat built again in place, the chat never taken out
@@ -4483,7 +4544,13 @@ final class DeskView: Box {
     /// The detail's card: its head, its middle (scrolling when `scroll`, the done-when being written), its foot.
     func detailCard(_ head: NSView, _ middle: [NSView?], foot: NSView?, scroll: Bool, a11y: String, pad: CGFloat) -> Box {
         var items: [NSView?] = [head]
-        if scroll {
+        var body: DeskCallsScroll?
+        if scroll, DeskView.newDesk {
+            // As tall as what it holds, and scrolling past the window's room: the card hugs it.
+            let sc = DeskCallsScroll(middle.compactMap { $0 }, spacing: 12, key: "detail:\(a11y)")
+            body = sc
+            items += [sc, DK.filler()]
+        } else if scroll {
             let sc = StackScroll(spacing: 12, insets: NSEdgeInsets(top: 0, left: 0, bottom: 4, right: 0))
             sc.translatesAutoresizingMaskIntoConstraints = false
             // Laid out once, in the window at the panel's width (laid out here first, apart, it was laid out twice).
@@ -4497,6 +4564,7 @@ final class DeskView: Box {
         }
         if let f = foot { items.append(f) }
         let b = DK.card(items, spacing: 12, fill: "sheet", ring: DeskView.newDesk ? "sheet-ring" : "tx3", radius: DeskView.newDesk ? 14 : 16, pad: DeskView.newDesk ? 16 : pad)
+        body?.cap(in: b, share: 0.8)
         if DeskView.newDesk { b.setAccessibilityLabel(a11y); return b }
         b.layer?.masksToBounds = false
         b.layer?.shadowColor = NSColor.black.cgColor

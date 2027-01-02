@@ -12,6 +12,9 @@ import (
 
 const maxBecause = 500
 
+// maxAbout: the line under an option, one short line on the card.
+const maxAbout = 200
+
 var markWords = regexp.MustCompile(`(?i)\s*[(\[](recommended|my pick)[)\]]\s*$`)
 
 // CutMark is a label without its "(recommended)" or "(my pick)" ending, and
@@ -64,4 +67,26 @@ func checkRecommended(rec *int, because string, n, fromLabel int) (*int, error) 
 	}
 	k := *rec
 	return &k, nil
+}
+
+// checkAbout: what each of an ask's n options means, in their order. All
+// empty is none.
+func checkAbout(about []string, n int) ([]string, error) {
+	if len(about) == 0 {
+		return nil, nil
+	}
+	if len(about) != n {
+		return nil, bad("about has one line per option, in their order: %d for %d options", len(about), n)
+	}
+	any := false
+	for i, a := range about {
+		if len(a) > maxAbout || !plainText(a) {
+			return nil, bad("about %d is at most %d bytes on one line", i, maxAbout)
+		}
+		any = any || a != ""
+	}
+	if !any {
+		return nil, nil
+	}
+	return append([]string(nil), about...), nil
 }

@@ -102,7 +102,7 @@ final class Notices {
     private(set) var failures: [String: Failure] = [:]
     private(set) var nudges: [String: String] = [:]
     private(set) var flashes: [String: (word: String, until: Date)] = [:]
-    private(set) var answered: [String: Answered] = [:]
+    var answered: [String: Answered] = [:]
     private(set) var bands: [String: Band] = [:]
     /// When each piece of work seen ready to accept really finished, as the hub says it (`readyAt`: its plan's last
     /// time, its checks' last proof), never when this app first saw it (its row says "finished N min ago").

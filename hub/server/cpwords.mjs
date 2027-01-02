@@ -577,6 +577,18 @@ export function afterOf(cp) {
   return { ...base, ok: true, head: 'Answered', small: head0, text: 'You answered {where}.' };
 }
 
+/** What each of an ask's choices means, in their order, one short line each (null: nothing said of that one), or null
+ *  when nothing is said of any: the ask command's --about, or the descriptions of an agent's own question. */
+export function aboutOf(cp) {
+  const q = cp.question && Array.isArray(cp.question.options) ? cp.question.options.map((o) => o && o.description) : null;
+  const src = Array.isArray(cp.about) ? cp.about : q;
+  const labels = Array.isArray(cp.options) ? cp.options : [];
+  const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  // A line that only repeats the choice says nothing.
+  const out = labels.map((l, n) => { const t = flat(src && src[n]); return t && t.toLowerCase() !== flat(l).toLowerCase() ? t : null; });
+  return out.some(Boolean) ? out : null;
+}
+
 /**
  * Every word of a checkpoint (the shape at the top). ctx: the hub's
  * `platform` and `hubName` (for {machine}), and `paneName(pane)`, the
@@ -612,6 +624,7 @@ export function wordsOf(cp0, { platform = process.platform, hubName = null, pane
     call: k === 'call' ? callWords(cp) : null,
     // A worker's own question, as an ask card, or as a pick card when its options have previews.
     question: (k === 'ask' || k === 'pick' || k === 'secret') && cp.question ? questionWords(cp) : null,
+    about: k === 'ask' ? aboutOf(cp) : null,
     variants: k === 'pick' ? variantsOf(cp) : [],
     recommended: k === 'ask' || k === 'pick' ? recommendedWords(cp) : null,
     answered: (k === 'ask' || k === 'pick') && cp.state !== 'open' ? recommendedAfter(cp) : null,
