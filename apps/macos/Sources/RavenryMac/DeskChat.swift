@@ -1481,6 +1481,8 @@ final class DeskChat: NSObject {
 final class DeskChatView: Flipped {
     // 12 over its first line: never cut by the rule above the chat (the sweep's notes, 2026-12-01).
     let scroll = StackScroll(spacing: 14, insets: NSEdgeInsets(top: 12, left: 0, bottom: 10, right: 12))
+    /// The least height it takes, whatever it holds.
+    static let least: CGFloat = 100
     /// At the foot: new rows keep it there.
     var stick = true
     var onScrolled: (() -> Void)?
@@ -1496,7 +1498,7 @@ final class DeskChatView: Flipped {
         addSubview(scroll)
         NSLayoutConstraint.activate([scroll.leadingAnchor.constraint(equalTo: leadingAnchor), scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
                                      scroll.topAnchor.constraint(equalTo: topAnchor), scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
-                                     heightAnchor.constraint(greaterThanOrEqualToConstant: 100)])
+                                     heightAnchor.constraint(greaterThanOrEqualToConstant: DeskChatView.least)])
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
     }

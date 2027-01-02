@@ -43,7 +43,10 @@ const wrap = (name, more = '') => {
   return f;
 };
 const hooks = path.join(T, 'hooks.json');
-const planned = install.plan({}, { ravenryd: BIN });
+// The board reads no conversation outside its own folder: a hook names this run's file by its place there, not by the link.
+const hookBin = path.join(T, 'ravenryd-hook');
+fs.writeFileSync(hookBin, `#!/bin/bash\nexec '${BIN}' "$@" < <(/usr/bin/sed 's#${REAL}/.claude/projects/#${path.join(T, 'home', '.claude', 'projects')}/#g')\n`, { mode: 0o755 });
+const planned = install.plan({}, { ravenryd: hookBin });
 fs.writeFileSync(hooks, JSON.stringify(planned.settings || planned.json || planned.next || planned, null, 1));
 const talk = wrap('claude-talk'), shell = wrap('claude-shell', ` --settings '${hooks}' --model haiku`);
 
@@ -98,7 +101,16 @@ if (!file) { console.error('the conversation in a terminal was not had'); end(1)
 const past = path.basename(file, '.jsonl');
 console.log(`past conversation ${past} in ${copy}`);
 
-B = await startWorkerBoard({ T, bin: BIN, env: { ...WHO, RAVENRY_TALK_CLAUDE: talk, RAVENRY_WORKER_CLAUDE: talk, RAVENRY_TALK_CODEX: '0', RAVENRY_TALK_OPENCODE: '0', RAVENRY_TALK_AGY: '0' } });
+// The processes of this run alone, as the system tells them: the board never sees one of the person's.
+const ps = path.join(T, 'ps.mjs');
+fs.writeFileSync(ps, `#!${process.execPath}
+import { spawnSync } from 'node:child_process';
+const ps = (a) => spawnSync('/bin/ps', a, { encoding: 'utf8', maxBuffer: 1 << 28 }).stdout || '';
+const ours = new Set(ps(['-E', '-axww', '-o', 'pid=,command=']).split('\\n').filter((l) => l.includes(${JSON.stringify(T)})).map((l) => l.trim().split(/\\s+/)[0]));
+process.stdout.write(ps(process.argv.slice(2)).split('\\n').filter((l) => ours.has(l.trim().split(/\\s+/)[0])).map((l) => l + '\\n').join(''));
+`, { mode: 0o755 });
+
+B = await startWorkerBoard({ T, bin: BIN, env: { ...WHO, MC_PS_BIN: ps, MC_LSOF_BIN: '/usr/sbin/lsof', RAVENRY_TALK_CLAUDE: talk, RAVENRY_WORKER_CLAUDE: talk, RAVENRY_TALK_CODEX: '0', RAVENRY_TALK_OPENCODE: '0', RAVENRY_TALK_AGY: '0' } });
 const regF = path.join(B.mc, 'projects.json');
 const reg = JSON.parse(fs.readFileSync(regF, 'utf8'));
 reg.settings.launchCommand = shell;

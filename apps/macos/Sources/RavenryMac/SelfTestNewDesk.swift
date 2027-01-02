@@ -374,6 +374,11 @@ extension SelfTestBoard {
         let said = drawn(d.nd.wait).filter { $0.stringValue.contains("Allowed once") }.map(\.stringValue)
         check("nd_answered_one_line", said.count == 1 && said[0].contains("once 3"), "\(said)")
         for i in 0..<4 { Notices.shared.answered["c-a\(i)"] = nil }
+        // A title is whole while its row has the room, whatever the small line under it.
+        w.work("tax", "w-long", "Sort the receipts of the whole year", "accepted", more: ["accepted": ["at": NDWorld.iso(30)]])
+        put(w); d.nd.doneOpen = true; d.ndAgain(); settle(0.3)
+        check("nd_done_title_whole", drawn(d).contains { $0.stringValue == "Sort the receipts of the whole year" && $0.frame.width + 1 >= $0.intrinsicContentSize.width }, "\(drawn(d).filter { $0.stringValue.hasPrefix("Sort the") }.map { ($0.frame.width, $0.intrinsicContentSize.width) })")
+        d.nd.doneOpen = false; w = NDWorld.busy(); put(w)
         // A task nothing works on is where it can be picked up, never under Working.
         w.work("tax", "w-rest", "Sort the receipts", "moving", line: "Idle at step 2 of 3: Name each one", step: (2, 3), ago: 180 * NDWorld.m, more: ["working": false])
         put(w); d.nd.pastOpen = true; d.nd.pastAll = true; d.ndAgain(); settle(0.3)
@@ -564,6 +569,15 @@ extension SelfTestBoard {
         // Esc on an open conversation closes it.
         d.openChat(NDWorld.busy().key("garden")); settle(0.3)
         check("nd_kept_esc_conversation", d.escape() && d.detail == nil && d.ndHere, "")
+        // However little it has to show, its box and Send are whole in its card.
+        var one = NDWorld()
+        one.session("recipe", 0, "Import a recipe from a photo", "claude", "back", ago: 60)
+        put(one)
+        let gk = one.key("recipe")
+        d.openChat(gk); settle(1)
+        let send = d.buttons["send:\(gk)"], foot = send.map { $0.convert($0.bounds, to: d.detail) } ?? .zero
+        check("nd_short_chat_box_whole", send?.window != nil && foot.maxY + 8 <= (d.detail?.bounds.height ?? 0) && (d.chat?.view.scroll.documentView?.frame.height ?? 999) < 100, "\(foot) in \(d.detail?.bounds.height ?? 0), chat \(d.chat?.view.scroll.documentView?.frame.height ?? 0)")
+        _ = d.escape(); put(w)
         // The answered line with its Undo.
         var undone = false
         Notices.shared.answered["c-old"] = Notices.Answered(id: "c-old", project: "Garden planner", projectId: "garden", session: nil, title: "Dates", said: "Monday", picked: false, at: Date(), decision: Notices.Decision(ids: ["d1"], scope: nil, quote: "The week starts on Monday", until: Date(timeIntervalSinceNow: 20), undoneAt: nil, undo: { undone = true }, show: nil), line: "")
@@ -736,6 +750,8 @@ let said = board.hub.sentBodies.last { $0.path == "/api/talks/new" }?.body
         fresh()
         let sonnet: [String: Any] = ["id": "claude", "name": "Claude Code", "installed": true, "models": [["id": "opus", "name": "Opus 5.6"], ["id": "sonnet", "name": "Sonnet 5.6"]]]
         hub.testAnswers["/api/talks"] = ["rows": [], "agents": [sonnet, ["id": "codex", "name": "Codex", "installed": true, "models": []], ["id": "opencode", "name": "OpenCode", "installed": false, "models": []]], "agent": ["id": "claude", "name": "Claude Code", "model": "opus", "modelName": "Opus 5.6"], "projectsRoot": "~/code"]
+        // One asked before the stand-in was set would answer after it, with the test hub's own agents.
+        _ = wait(5) { !self.d.nd.talks.asking }
         d.nd.talks.readAt = .distantPast
         d.nd.past.older = false; d.ndFetchPast(now: true); settle(0.3)
         put(NDWorld())

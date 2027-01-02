@@ -49,14 +49,17 @@ const LOST = C('garden-planner-lost');
 git(C('garden-planner'), 'worktree', 'add', '-qb', 'reminders', COPY);
 git(C('garden-planner'), 'worktree', 'add', '-qb', 'calendar', INNER);
 git(C('garden-planner'), 'worktree', 'add', '-qb', 'lost', LOST);
-git(C('recipe-box'), 'worktree', 'add', '-qb', 'photo-import', C('box-photos'));
+// On another disk: outside the home folder, where no walk up a folder's parents finds its project.
+const AWAY = path.join(T, 'disk', 'box-photos');
+fs.mkdirSync(path.dirname(AWAY), { recursive: true });
+git(C('recipe-box'), 'worktree', 'add', '-qb', 'photo-import', AWAY);
 fs.rmSync(LOST, { recursive: true });
 
 const DAY = 1440;
 const [S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11] = Array.from({ length: 11 }, (_, i) => uuid(i + 1));
 // Its last command went to a subfolder: it still continues from the folder it started in.
 claude(HOME, { id: S1, cwd: COPY, went: path.join(COPY, 'web'), branch: 'reminders', minAgo: 20, title: 'The reminder comes twice', says: [['you', 'The watering reminder comes twice. Find out why.'], ['it', 'Fixed. It was set **once** when the app opens and again when the list loads.']], pad: 300000 });
-claude(HOME, { id: S2, cwd: C('box-photos'), branch: 'photo-import', minAgo: DAY, title: 'Import a recipe from a photo', says: [['you', 'Read a recipe from a photo'], ['it', 'It reads the title and the steps now.']] });
+claude(HOME, { id: S2, cwd: AWAY, branch: 'photo-import', minAgo: DAY, title: 'Import a recipe from a photo', says: [['you', 'Read a recipe from a photo'], ['it', 'It reads the title and the steps now.']] });
 codex(HOME, { id: S3, cwd: C('garden-planner'), minAgo: 2 * DAY, says: [['you', '# Context from my IDE setup:\n\n## Open tabs:\n- a.txt\n\n## My request for Codex:\nPrint the planting calendar'], ['it', 'It prints on one page.']] });
 claude(HOME, { id: S4, cwd: INNER, branch: 'calendar', minAgo: 3 * DAY, says: [['you', 'Start the week on Monday'], ['it', 'Done.']] });
 // The board saw this one end: its events name the folder its last command went to, where Claude Code would not find it.
@@ -202,6 +205,14 @@ if (BIN) {
   const r4 = await resume('garden', S4);
   for (let i = 0; i < 100 && ran().length < 3; i++) await sleep(100);
   check('one the board has events for: in the folder it started in, not the one its last command went to', r4.status === 200 && ran()[2] === `${INNER}|--resume ${S4}`, JSON.stringify([r4.text, ran()]));
+  // Its process and its hooks as the real ones report them. Its copy has a name of its own and sits in no project's folder.
+  const r5 = await resume('recipes', S2), at = new Date().toISOString(), box = AWAY;
+  fs.writeFileSync(PS, JSON.stringify([...JSON.parse(fs.readFileSync(PS, 'utf8')), { pid: 7701, ppid: 1, rssKb: 300000, startedAt: at, command: `claude --resume ${S2}`, cwd: box, env: `TERM_PROGRAM=ravenry RAVENRY_PANE=${String(r5.body.surfaceId).replace('ravenry:', '')}` }]));
+  fs.mkdirSync(path.join(MC, 'events'), { recursive: true });
+  for (const event of ['SessionStart', 'Stop']) fs.appendFileSync(path.join(MC, 'events', `${S2}.jsonl`), JSON.stringify({ at: new Date(Date.now() + 1500).toISOString(), event, session_id: S2, assistant: 'claude', cwd: box, claude_pid: 7701 }) + '\n');
+  let mine = null;
+  for (let i = 0; i < 100 && !mine; i++) { await sleep(200); mine = ((await get('/api/state')).body.projects || []).find((p) => (p.sessions || []).some((x) => x.sessionId === S2 && x.surfaceId === r5.body.surfaceId)) || null; }
+  check('continued, a copy in no project\'s folder is on the board under its project', mine?.id === 'recipes', JSON.stringify([r5.text.slice(0, 200), mine && mine.id]));
 } else console.log('SKIP  Continue in a real pane: set RAVENRYD_BIN to a ravenryd binary');
 
 // A Codex process is known by the conversation file it holds open (lsof), its newest.

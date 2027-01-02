@@ -929,7 +929,9 @@ function eventOwnerOf(e, real, started = null) {
   const a = closest(real && real.folder);
   const b = closest(e.cwd);
   if (a && b && a.folder !== b.folder && inside(a.folder, b.folder)) return a;
-  return b || a;
+  // In no project's folder (a copy of one kept elsewhere, its conversation continued from Ravenry): the project it was
+  // started for, never "not in a project".
+  return b || a || (started && live.find((p) => p.id === started)) || null;
 }
 
 // The project of a session on another machine: the closest project of that

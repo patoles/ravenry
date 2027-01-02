@@ -85,14 +85,16 @@ extension SelfTestBoard {
         if there {
             push(d.buttons["nd:go:\(past)"])
             say("continued", wait(60) { d.selectedSession != nil && d.chat?.loaded == true }, "\(d.selectedSession ?? "none") \(d.nd.errors[past] ?? "")")
-            settle(8); pic("11-continued")
+            settle(6); pic("11-continued")
             let k = d.selectedSession ?? ""
+            say("where", d.detail.map { findLabel($0) { $0.contains("reminders") } } ?? false, "its branch in its head, said before: \(findLabel(d.detail ?? d) { $0.contains("Say only: kept") })")
             if d.fields["say:\(k)"]?.window != nil {
-                type("say:\(k)", "Which word did I ask you to remember? One word.")
-                push(d.buttons["send:\(k)"])
-                settle(25); pic("12-said")
-            }
-            say("continued_words", findLabel(d.detail ?? d) { $0.lowercased().contains("marigold") }, "its answer names the word said before")
+                type("say:\(k)", "Which word did I ask you to remember? Answer with that word three times.")
+                push(d.buttons["send:\(k)"] ?? d.buttons["nd:chatSend"])
+                let ok = wait(60) { (d.chat?.items ?? []).contains { $0["kind"] as? String == "reply" && ($0["text"] as? String ?? "").lowercased().components(separatedBy: "marigold").count >= 4 } }
+                say("goes_on", ok, "its answer has the word said in the terminal")
+                pic("12-said")
+            } else { say("goes_on", false, "no box \(d.fields.keys.sorted())") }
         }
     }
     private func log(_ s: String) { board.desk.log.append(s) }

@@ -382,7 +382,7 @@ extension DeskView {
             var list: [NSView?] = []
             for (i, w) in acc.enumerated() {
                 if i > 0 { list.append(ND.rule()) }
-                let name = vstack([yields(ND.text(w.title), fill: false), ND.small([w.projectName, When.clock(w.acceptedAt)].filter { !$0.isEmpty }.joined(separator: "  "))], spacing: 1)
+                let name = vstack([yields(ND.text(w.title)), yields(ND.small([w.projectName, When.clock(w.acceptedAt)].filter { !$0.isEmpty }.joined(separator: "  ")))], spacing: 1)
                 let undo: NSView? = w.autoDone && accOpen.contains(w.id) ? doneLine(w) : nil
                 let p = ndOpens(vstack([hstack([Icon("check", "tx2", size: 14), name, spring(), Icon("chevron", "tx3", size: 12)], spacing: 12), undo], spacing: 8), key: w.autoDone ? "work:\(w.id)" : "accepted:\(w.id)", fill: nil, ring: nil, radius: 0,
                                 insets: NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 16), a11y: "\(w.title), \(w.projectName)") { [weak self] in self?.select(work: w.id) }

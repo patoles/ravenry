@@ -162,7 +162,7 @@ extension DeskView {
             let state = k.words.map { $0.isEmpty ? ND.ago(k.at) : $0 } ?? (k.state == "waits" ? t("nd.isWaiting") : k.state == "works" ? t("nd.isWorking") : k.state == "open" ? t("nd.isOpen") : k.state == "ready" ? t("nd.readyToStart") : ND.ago(k.at))
             let dot = DK.dot(k.state == "works" || (k.state == "open" && k.words == nil) ? "work" : "nd-dot", 8)
             let b = k.branch.map { hstack([Icon("branch", "tx2", size: 12), yields(ND.mono($0), fill: false)], spacing: 4) }
-            let txt = vstack([yields(ND.text(k.title), fill: false), hstack([ND.fix(ND.small(state)), b, spring()], spacing: 8)], spacing: 0)
+            let txt = vstack([yields(ND.text(k.title)), hstack([ND.fix(ND.small(state)), b, spring()], spacing: 8)], spacing: 0)
             let side = vstack([ND.space(6), dot], spacing: 0)
             side.widthAnchor.constraint(equalToConstant: 8).isActive = true
             let h = hstack([side, txt], spacing: 8)

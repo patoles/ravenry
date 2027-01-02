@@ -261,7 +261,8 @@ extension DeskView {
             }
             let c = [chat, nd.chat].compactMap { $0 }.first { $0.view.isDescendant(of: d) }
             if let c, !c.view.isHidden {
-                let slack = c.view.scroll.contentView.bounds.height - (c.view.scroll.documentView?.frame.height ?? 0)
+                // Never under the least a chat takes: its box at the foot would be cut.
+                let slack = min(c.view.scroll.contentView.bounds.height - (c.view.scroll.documentView?.frame.height ?? 0), c.view.frame.height - DeskChatView.least)
                 if slack > 1 { d.frame.size.height = max(180, room - floor(slack)) }
             } else if selected != nil || selectedCall != nil || (selectedSession != nil && c == nil) {
                 let h = ceil(d.fittingSize.height)
