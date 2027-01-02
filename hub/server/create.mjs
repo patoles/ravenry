@@ -20,6 +20,7 @@ import * as registry from './registry.mjs';
 import * as decisions from './decisions.mjs';
 import { RAVENRY_HOME } from './home.mjs';
 import { sayPath } from '../public/homepath.mjs';
+import { sayFolder } from './homes.mjs';
 
 const HOME = os.homedir();
 const short = (p) => sayPath(p, HOME);
@@ -332,7 +333,7 @@ async function startInSame(twin, form, { cfg, settings, reserve, L, adopt, paths
   let reg = null;
   if (twin.hidden) reg = registry.update((r) => { const p = r.projects.find((x) => x.id === id); if (p) delete p.hidden; });
   const project = { ...twin, hidden: undefined };
-  const where = short(project.folder);
+  const where = sayFolder(project.folder, project.machine);
   const used = twin.hidden ? `${project.name} was a project in ${where} already, hidden: it is back on the board and used here, no second one was made.` : `${project.name} is a project in ${where} already, so it is used and no second one was made.`;
   const out = { id, already: true, folder: where, gitInit: made, ...chosen(L) };
   if (adopt) {

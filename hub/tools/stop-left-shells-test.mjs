@@ -52,7 +52,7 @@ const filler = (n) => { let s = ''; const line = rec({ type: 'assistant', timest
 const reply = rec({ type: 'assistant', timestamp: at(2), message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'None of my agents is running.' }] } });
 
 const SID = '0605a0f0-1111-4222-8333-444444444444';
-const dir = path.join(T, 'projects', '-x-wikimile-android-plan-ios2-captures');
+const dir = path.join(T, 'projects', '-x-notes-android-plan-ios2-captures');
 const main = path.join(dir, SID + '.jsonl');
 const subDir = path.join(dir, SID, 'subagents');
 fs.mkdirSync(subDir, { recursive: true });

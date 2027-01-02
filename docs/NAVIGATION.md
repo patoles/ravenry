@@ -599,7 +599,7 @@ has worked a full day on it without landing in the old window).
 ## The panel's tab: the one chosen last
 
 2026-12-17: "projects without [a plan] show Chat and Last Reply and reopen on
-the last tab selected. Projects with a plan like Side Out Roblox have Chat
+the last tab selected. Projects with a plan like [one project] have Chat
 and Details and always open on Details when clicking on the card". One rule
 on the Mac: the side of the panel's switch the person pressed last (Chat, or
 its other side: Working, Last reply, Details; `DeskView.tabChosen`) is where
@@ -613,7 +613,7 @@ The phone opens every row on its chat, a plan or not, as before. Check:
 
 ## One session, one row in Working
 
-2026-12-17: "Side Out Roblox appears twice". A plan with no live session of
+2026-12-17: "[One project] appears twice". A plan with no live session of
 its own, in a project with a live session, is drawn inside that session's
 row (the hub's `drivenBy`, docs/FEATURES.md DESK-044): a line under the
 row's title with the plan mark, the plan's title and its step (or what it

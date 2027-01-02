@@ -830,7 +830,7 @@ final class DeskView: Box {
     private(set) var panelTab: PanelTab = .other
     /// The side of the switch the person chose last (Chat, or its other side: Working, Last reply, Details), kept for
     /// the app's run: a row of Working or Idle opens its panel there, a piece of work's row and a session's alike
-    /// (2026-12-17: "Projects with a plan like Side Out Roblox have Chat and Details and always open on Details when
+    /// (2026-12-17: "Projects with a plan like [one project] have Chat and Details and always open on Details when
     /// clicking on the card"; a session's row kept its tab only while a session's panel stayed open, a piece of work's
     /// row always opened its Details). Set only by the switch; a call's, a Back to you card's or a gate's press, and
     /// Open its chat, open where they always did and leave it as it is.

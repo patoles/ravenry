@@ -156,10 +156,10 @@ extension SelfTestBoard {
             settle(0.8)
         }
 
-        // Back to cards, clicked.
+        // Back to cards, clicked: with its last words unread it is in Your calls, Back to you, not in Working as well.
         if let b = d.buttons["stream:\(w?.id ?? "")"] { pressDesk(b) }
         say("workers_back_to_cards")
-        check("workers_back_to_cards", wait(25) { (work()?.raw["stream"] as? [String: Any])?["drive"] as? String == "cards" && d.buttons["stream:\(w?.id ?? "")"]?.title == t("desk.openInTerminal") }, d.log.suffix(3).joined(separator: " | "))
+        check("workers_back_to_cards", wait(25) { (work()?.raw["stream"] as? [String: Any])?["drive"] as? String == "cards" && d.buttons["stream:\(w?.id ?? "")"]?.title != t("desk.backToCards") && findLabel(d) { $0 == "Back to you" } }, d.log.suffix(3).joined(separator: " | "))
         note("back to cards")
 
         // Step 2: its own question (the script asks it "ask me twice"): the ask card with its own lead.

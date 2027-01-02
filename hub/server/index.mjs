@@ -6427,7 +6427,7 @@ function talkDeskText() {
   const ws = (snapshot.works || []).filter((w) => w.state !== 'accepted');
   const lines = ws.map((w) => `- ${w.projectName}: "${w.title}", ${w.state}${w.line ? `: ${w.line}` : ''}${w.model && w.model.name ? ` (${w.model.name})` : ''}${w.total ? `, ${(w.tally || w).proven} of ${w.total} done-when checks proven${w.tally && w.tally.ticked ? `, ${w.tally.ticked} ticked by the worker` : ''}` : w.fromTalk ? ', no done-when yet' : ''}`);
   // Each with its folder: where the lead looks for files (never the whole home folder).
-  const names = ((reg && reg.projects) || []).filter((p) => !p.hidden).map((p) => `${p.name}${p.machine ? ` (on ${p.machine})` : p.folder ? ` (${short(p.folder)})` : ''}`);
+  const names = ((reg && reg.projects) || []).filter((p) => !p.hidden).map((p) => `${p.name}${p.machine ? ` (on ${p.machine})` : p.folder ? ` (${homes.sayFolder(p.folder, null)})` : ''}`);
   // Work noted in Talk that nobody started, with its item, so the lead can move one noted in the wrong project.
   const notes = talk.workNotes().map((n) => `- ${n.id}: ${n.projectName}, "${n.title}"`);
   // Work written for a project that does not exist yet: the person's Make the project records it.
