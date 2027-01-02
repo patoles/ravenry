@@ -68,9 +68,10 @@ it). Errors are written to be shown as they are.
 - `since`: when this state began. `at`: when the conversation last moved
   (the order). `did`: the last thing the agent did, while `answering`,
   `working` or `waiting`.
-- `waiting`: `{ "kind", "text", "card" }`. `kind` is `question`, `pick`,
+- `waiting`: `{ "kind", "text", "card", "choices"? }`. `kind` is `question`, `pick`,
   `command`, `secret`, `check` (look at the result) or `reply` (it stopped
-  and reads your next message). `card` is the id in `state.checkpoints`
+  with nothing asked and reads your next message: `says` is "Answered", and a
+  client neither counts it nor draws it as a wait). `card` is the id in `state.checkpoints`
   (answered as today, `POST /api/checkpoints/answer`), or null. A wait with
   no card is a question of the plan (`POST /api/works/answer { "id": work,
   "choice" or "text" }`, its choices in the work's `gate`), a result to
@@ -79,6 +80,9 @@ it). Errors are written to be shown as they are.
   conversation's id. Draw the two as one.
 - `newProject`: `{ "name", "folder", "label"?, "rules"? }` while the project is not made yet
   (`folder` as people say it, "~/Projects/packing-list").
+- `unread`: an answer came since the person last had the conversation open.
+  Told read by `POST /api/desk/seen { "key": "talk:<id>", "mark": at }`. For
+  the work's own words the session's mark (`s:<project>/<surface>`) says it.
 - `rev` grows at each change of the conversation. The stream also sends
   `event: talks` with `{ "id", "rev" }` (and `"deleted": true`): an open
   conversation is read again when its `rev` moved.
@@ -138,13 +142,19 @@ fields, and
 - Messages: `you`, `reply`, `switch` (another agent or model from here),
   `moved` (`project` or null), `started` (Start was pressed; `plan` its
   revision, `branch`, `project`), `asked` (a question of the work, `text`, and
-  what you answered, `answer`, null for a secret). Messages of the work come in
+  what you answered, `answer`, null for a secret: the plan's questions, the
+  ones asked with `ravenry ask` and the agent's own). A question is there
+  once: what the work says just before it is given without the lines that only
+  say it again (also while its card waits), and with nothing else said, that
+  message is left out. Messages of the work come in
   the same list (a `reply` of it has `work: true`),
   with the same ids on every read. `plan` on a reply: that reply gave this
   revision of the plan. `read`: how many files that reply read before it
   answered; it changed none.
 - `doing`, while the agent answers or works: the live lines, oldest first,
   at most 6: `{ "since": "...", "lines": [{ "at": "...", "text": "Read", "code": "src/watering-page.ts" }] }`.
+  What only keeps the plan (its file read or ticked, the `ravenry` command,
+  the time read for it) is no line, nor `did`.
 - Plan steps: `kind` is `do`, `done` (how it is known to be finished),
   `branch` (`arms`: `[{ "if", "then" }]`) or `gate` (it will ask you;
   `choices`; `rule`: the person's rule it comes from). `mark` is `new` or
@@ -227,6 +237,9 @@ requests approved by the script):
 | Antigravity CLI 1.6.7 (its default) | the same conversation, ACP `session/load` | 10 s, 7 s, 11 s |
 
 None of the four wrote anything before Start, though told to.
+
+What Claude Code may then do without asking: docs/WORKERS.md, "What Start
+allows". The other three ask as their own settings say.
 
 - Claude Code sends a session's first system prompt again at every resume, so
   the reading rules are in the first message, and Start's words end them. A

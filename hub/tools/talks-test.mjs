@@ -67,7 +67,45 @@ const PLAN = { title: 'Show the week as one list', goal: 'The week is one list.'
   const ag = JSON.parse(cmd('antigravity').files[0][1]).permissions.deny;
   check('antigravity reads only: commands and writes denied', ag.includes('command(*)') && ag.includes('write_file(*)') && cmd('antigravity').sandbox === 'ravenry', JSON.stringify(ag));
   check('what an agent did, in a line', runners.didWords('Bash', { command: "/bin/zsh -lc 'cat src/a.js'" }).text === 'Read' && runners.didWords('Edit', { file_path: 'a' }).text === 'Edited' && runners.didWords('Bash', { command: 'npm test' }).text === 'Ran' && runners.didWords('mystery', {}) === null);
+  // A question is written once: on its card, never again at the end of what the work said.
+  const Q = 'Does the week start today or on Monday?', C = ['Today', 'Monday'];
+  check('a message that only repeats the question its card asks is not shown', talks.withoutAsk(Q, Q, C) === '' && talks.withoutAsk(`Step 1, a question for you:\n\n**${Q}**\n\n- A. Today\n- B. Monday`, Q, C) === '', JSON.stringify([talks.withoutAsk(`Step 1, a question for you:\n\n**${Q}**\n\n- A. Today\n- B. Monday`, Q, C)]));
+  check('what else it said before the question stays', talks.withoutAsk(`I read the list of plants.\n\n${Q}`, Q, C) === 'I read the list of plants.');
+  const why = 'Does the week start today or on Monday? Monday makes the cactus show twice.', other = 'The list is written.';
+  check('a message that adds something is kept whole', talks.withoutAsk(why, Q, C) === why && talks.withoutAsk(other, Q, C) === other && talks.withoutAsk('Today.', Q, C) === 'Today.');
+  // What only keeps the plan is no line of what it did.
+  const own = (name, input) => talks.ownCall(runners.didWords(name, input), name, input, { plan: '/p/garden/BRIEF.md', folder: '/w/garden-list' });
+  const sh = (command) => own('Bash', { command });
+  check('reads and edits of the plan, the ravenry command and the time read for it are never lines', own('Read', { file_path: '/p/garden/BRIEF.md' }) && own('Edit', { file_path: '/p/garden/BRIEF.md' }) && own('Read', { file_path: '/w/garden-list/BRIEF.md' }) && own('Grep', { pattern: 'Plan', path: '/p/garden/BRIEF.md' })
+    && sh('ravenry ask "Which day?" --options "a|b"') && sh('date +%H:%M') && sh('cat /p/garden/BRIEF.md') && sh('cd /p/garden && grep -n Plan BRIEF.md /p/garden/BRIEF.md | head -5'));
+  const kept = { read: own('Read', { file_path: '/w/garden-list/week.js' }), edit: own('Edit', { file_path: '/p/garden/src/BRIEF.md' }), test: sh('npm test'), both: sh('cat /p/garden/BRIEF.md && rm week.js'), more: sh('cat /p/garden/BRIEF.md src/week.js'), out: sh('cat /p/garden/BRIEF.md > week.js'), hidden: sh('ravenry ask "$(rm week.js)"'), commit: sh('git add week.js && date') };
+  check('everything else it does is a line, also beside them in one command', Object.values(kept).every((x) => x === false), JSON.stringify(kept));
   talk._reset();
+}
+{
+  // What Start allows without asking (docs/WORKERS.md): this plan, this copy, a plain commit, and nothing wider.
+  const { startedRules } = await import('../server/startedrules.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(T, 'rules-')));
+  const repo = path.join(base, 'copy'), plan = path.join(base, 'BRIEF.md');
+  fs.mkdirSync(repo); fs.writeFileSync(plan, '');
+  execFileSync('git', ['init', '-q', repo], { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+  const hooks = path.join(repo, '.git', 'hooks');
+  // A repository's own folder keeps its hooks inside it, which a rule never trusts: the copy is a worktree of it.
+  const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'ignore' });
+  fs.writeFileSync(path.join(repo, 'a'), ''); git('add', 'a'); git('commit', '-qm', 'a');
+  const tree = path.join(base, 'tree'); git('worktree', 'add', '-q', tree);
+  const r = startedRules({ assistant: 'claude', plan, copy: tree });
+  const OWN = ['ask', 'pick', 'approve', 'checkpoint', 'next'].map((c) => `Bash(ravenry ${c} *)`);
+  check('Start allows the plan, Ravenry\'s own questions, edits in the copy, git add and git commit: exactly those', r.allow.join('\n') === [`Read(/${plan})`, `Edit(/${plan})`, ...OWN, `Edit(/${tree}/**)`, 'Bash(git add *)', 'Bash(git commit *)'].join('\n'), r.allow.join('\n'));
+  check('a command hidden in one of them still asks', ['$(', '`', '<(', '>('].every((h) => r.ask.includes(`Bash(git commit *${h}*)`) && r.ask.includes(`Bash(ravenry ask *${h}*)`)));
+  check('without a copy of its own: no edit and no commit', !startedRules({ assistant: 'claude', plan, copy: null }).allow.some((x) => /git|\*\*/.test(x)));
+  fs.mkdirSync(hooks, { recursive: true }); fs.writeFileSync(path.join(hooks, 'pre-commit'), '#!/bin/sh\n', { mode: 0o755 });
+  check('a repository that runs something at a commit: a commit asks', !startedRules({ assistant: 'claude', plan, copy: tree }).allow.some((x) => /git/.test(x)));
+  fs.rmSync(path.join(hooks, 'pre-commit')); git('config', 'core.hooksPath', path.join(tree, 'hooks'));
+  check('its hooks kept inside the copy, where the agent writes: a commit asks', !startedRules({ assistant: 'claude', plan, copy: tree }).allow.some((x) => /git/.test(x)));
+  check('a folder whose name would be a pattern gives no rule', !startedRules({ assistant: 'claude', plan: '/x/a*/BRIEF.md', copy: '/x/[b]' }).allow.some((x) => /^(Read|Edit)/.test(x)));
+  check('the other agents: no rule, they ask as before', ['codex', 'opencode', 'antigravity'].every((k) => startedRules({ assistant: k, plan, copy: tree }) === null));
 }
 
 const BIN = process.env.RAVENRYD_BIN;
@@ -165,6 +203,7 @@ const a2 = await answered(a.id, 2);
 check('a plan shows in the conversation: ready, never a wait on the person', a2 && a2.state === 'plan' && a2.says === 'Plan ready: 2 steps' && a2.waiting === null && a2.plan.rev === 1 && a2.plan.steps.length === 2 && a2.plan.steps.every((s) => s.state === 'open' && s.mark === null) && a2.messages[3].plan === 1 && a2.can.start, JSON.stringify(a2));
 check('the block itself is never shown', !JSON.stringify(a2.messages.filter((m) => m.kind === 'reply')).includes('ravenry'));
 check('what was decided and what is still open', a2.decided.map((i) => i.text).join() === 'One list for the week' && a2.open.map((i) => i.text).join() === 'Water with one tap');
+check('an answer come while nobody reads it is a new one, until the conversation is opened', (await rowOf(b.id)).unread === true && (await B.post('/api/desk/seen', { key: `talk:${b.id}`, mark: '', device: 'mac' })).status === 200 && (await until(async () => (await rowOf(b.id)).unread === false)) && (await rowOf(a.id)).unread === false, JSON.stringify((await rowsNow()).map((x) => [x.title, x.state, x.unread])));
 const t2 = turns('claude').pop();
 check('the same session goes on', t2.resumed && t2.session === t1.session && !t2.prompt.includes(GARDEN), t2.prompt);
 const other = a2.others[0] && await one(a2.others[0].id);
@@ -215,7 +254,7 @@ check('Start: the same conversation is at work, on a branch of its own', st.stat
 const twice = await post('start', { id: a.id, rev: 4 });
 check('a second Start is refused', twice.status === 409);
 const begun = await until(async () => { const t = await one(a.id); return t.state === 'waiting' && t.waiting.kind === 'reply' ? t : null; }, 30000);
-check('it stopped with no question: it waits for the next message', !!begun && begun.messages.at(-1).work === true, JSON.stringify(begun && begun.messages.at(-1)));
+check('it stopped with no question: it answered, and waits for the next message', !!begun && begun.says === 'Answered' && begun.messages.at(-1).work === true, JSON.stringify(begun && begun.messages.at(-1)));
 await post('say', { id: a.id, text: 'Now the probe.' });
 const ask = await until(async () => { const t = await one(a.id); return t.state === 'waiting' && t.waiting.kind === 'command' ? t : null; }, 20000);
 check('it waits on the person for a command, with the card to answer', ask && ask.waiting.kind === 'command' && ask.waiting.card && (await B.cards()).some((c) => c.id === ask.waiting.card), JSON.stringify(ask && [ask.state, ask.says, ask.waiting]));
@@ -224,6 +263,14 @@ const w0 = cl.find((x) => x.mode === 'print');
 check('claude: its own session, opened again in the work\'s folder', w0 && w0.argv.includes('--resume') && w0.argv[w0.argv.indexOf('--resume') + 1] === t1.session, JSON.stringify(w0));
 const rec = read(path.join(B.mc, 'workers', 'workers.json')).workers.at(-1);
 const first = fs.readFileSync(path.join(B.mc, 'workers', rec.id, 'prompt.txt'), 'utf8');
+{
+  const from = w0.argv.indexOf('--allowedTools') + 1, allowed = w0.argv.slice(from, from + w0.argv.slice(from).findIndex((x) => x.startsWith('--'))), set = w0.argv.includes('--settings') ? JSON.parse(w0.argv[w0.argv.indexOf('--settings') + 1]) : {};
+  const copy = fs.realpathSync(rec.cwd);
+  check('started with Start: its plan, its copy and a plain commit are allowed, for this run alone', allowed.includes(`Edit(/${path.join(GARDEN, 'BRIEF.md')})`) && allowed.includes(`Edit(/${copy}/**)`) && allowed.includes('Bash(git commit *)') && set.permissions.ask.includes('Bash(git commit *$(*)'), JSON.stringify([w0.argv, copy]));
+  check('never a mode that skips what asks', !w0.argv.some((x) => /skip-permissions|bypassPermissions|acceptEdits|dontAsk/.test(x)));
+  check('nothing of it is written in the project or its copy', !fs.existsSync(path.join(GARDEN, '.claude')) && !fs.existsSync(path.join(rec.cwd, '.claude')));
+  check('brought back after its process ended: the same rules', JSON.stringify(rec.rules || null) === JSON.stringify({ allow: rec.rules.allow, ask: rec.rules.ask }) && rec.rules.allow.length > 6);
+}
 check('claude: told it may change files now, and to read the project\'s own rules', /I pressed Start/.test(first) && /CLAUDE\.md/.test(first) && rec.cwd !== GARDEN && rec.cwd.includes('garden'), `${rec.cwd} ${first.slice(0, 300)}`);
 const stw = (await B.state()).works.find((w) => w.id === s.work);
 check('the piece of work names its conversation, one row for both', stw && stw.talk === a.id && ask.work === stw.id);
@@ -307,6 +354,22 @@ const fin = await post('new', { text: `Blue list. ${BLOCK({ plan: { ...PLAN, tit
 const f1 = await answered(fin.body.talk.id);
 await post('start', { id: f1.id, rev: 1 });
 await until(async () => { const t = await one(f1.id); return t.state === 'waiting' ? t : null; }, 20000);
+{
+  // Its plan stops at a question: said once, on its card; answered, one line with the question and the answer.
+  const file = path.join(GARDEN, 'BRIEF.md'), Q = 'Should the list be light blue or dark blue?';
+  const t0 = await one(f1.id);
+  await post('say', { id: f1.id, text: Q });
+  await until(async () => { const t = await one(f1.id); return t.messages.at(-1).kind === 'reply' && t.messages.at(-1).text.includes('light blue') ? t : null; }, 20000);
+  const md = fs.readFileSync(file, 'utf8'), i = md.indexOf('### A blue list');
+  fs.writeFileSync(file, md.slice(0, i) + md.slice(i).replace('- [ ] ', `- [?] Gate: ${Q}\n  - Choices: Light blue | Dark blue\n- [ ] `));
+  const q = await until(async () => { const t = await one(f1.id); return t.state === 'waiting' && t.waiting.kind === 'question' ? t : null; }, 20000);
+  check('a question of the plan waits on the person, with its choices', q && q.waiting.text === Q && q.waiting.choices.join() === 'Light blue,Dark blue', JSON.stringify(q && q.waiting));
+  const an = await B.post('/api/works/answer', { id: q.work, choice: 'Dark blue' });
+  const ad = await until(async () => { const t = await one(f1.id); return t.messages.some((m) => m.kind === 'asked') ? t : null; });
+  const line = ad && ad.messages.find((m) => m.kind === 'asked');
+  check('answered on its card: the question and the answer are in the conversation, once', an.status === 200 && line && line.text === Q && line.answer === 'Dark blue' && ad.messages.filter((m) => m.kind === 'asked').length === 1 && ad.messages.length > t0.messages.length, JSON.stringify([an, ad && ad.messages.slice(-3)]));
+  await until(async () => { const t = await one(f1.id); return t.state === 'waiting' ? t : null; }, 20000);
+}
 tick(path.join(GARDEN, 'BRIEF.md'), 'A blue list');
 const look = await until(async () => { const t = await one(f1.id); return t.state === 'waiting' && t.waiting.kind === 'check' ? t : null; }, 20000);
 check('done on a branch of its own: it waits for the person to look at the result', !!look && look.says === 'Look at the result', JSON.stringify(await rowOf(f1.id)));

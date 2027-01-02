@@ -191,7 +191,9 @@ let calls = new Map(); // tool_use_id -> the call, while it runs
 
 // The person's "Allow for this session" answers are kept for as long as this
 // work runs: a takeover and a hand back start a new process.
-const claudeArgs = (resume) => printArgs({ session: st.session, resume, allowed: st.sessionRules, model: opts.model || null });
+// What the person's Start allows (server/startedrules.mjs), for this process and no other.
+const RULES = (() => { try { const r = JSON.parse(opts.rules || 'null'); const l = (x) => (Array.isArray(x) ? x.filter((y) => typeof y === 'string') : []); return r ? { allow: l(r.allow), ask: l(r.ask) } : null; } catch { return null; } })();
+const claudeArgs = (resume) => printArgs({ session: st.session, resume, allowed: st.sessionRules, model: opts.model || null, rules: RULES });
 // The first words of a session that does not hold the conversation they come from: that conversation, then them. Once.
 let carry = null;
 try { carry = opts.carry ? fs.readFileSync(opts.carry, 'utf8').trim() || null : null; } catch { carry = null; }

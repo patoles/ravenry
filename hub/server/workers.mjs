@@ -210,7 +210,7 @@ export async function ask(rec, q, timeoutMs = 5000) {
  * work goes on in it; `carry` the conversation in words, which go first when
  * that session does not open again (or none is given); `model` its model.
  */
-export async function start({ work, project, projectName = null, title, cwd, prompt, bin, env = null, replaces = null, assistant = 'claude', model = null, resume = null, carry = null }) {
+export async function start({ work, project, projectName = null, title, cwd, prompt, bin, env = null, replaces = null, assistant = 'claude', model = null, resume = null, carry = null, rules = null }) {
   if (!NAMES[assistant]) return { ok: false, status: 400, error: `${assistant} does not run on cards.` };
   if (!bin) return { ok: false, status: 409, error: `${NAMES[assistant]} is not installed on this Mac, so it has nothing to run.` };
   // One worker per piece of work: one that runs, or has just started and has not written its status yet. A
@@ -225,7 +225,7 @@ export async function start({ work, project, projectName = null, title, cwd, pro
   // Claude Code's session id is the hub's to choose; a Codex thread's, an OpenCode session's and an ACP
   // conversation's are the assistant's (its runner writes it once started).
   const session = resume || (assistant === 'claude' ? crypto.randomUUID() : null);
-  const rec = { ...(model ? { model } : {}), id, work, project, projectName, title: String(title || '').slice(0, 200), cwd, session, assistant, bin, path: (env && env.PATH) || null, startedAt: new Date().toISOString(), pane: null, surfaceId: null, endedAt: null };
+  const rec = { ...(model ? { model } : {}), ...(rules && assistant === 'claude' ? { rules } : {}), id, work, project, projectName, title: String(title || '').slice(0, 200), cwd, session, assistant, bin, path: (env && env.PATH) || null, startedAt: new Date().toISOString(), pane: null, surfaceId: null, endedAt: null };
   const dir = dirOf(rec);
   const promptFile = path.join(dir, 'prompt.txt');
   try {
@@ -252,7 +252,8 @@ export async function start({ work, project, projectName = null, title, cwd, pro
 function assistantArgs(rec) {
   // The model the person chose for its conversation, kept for each time it starts again.
   const own = rec.model ? ['--model', rec.model] : [];
-  if (!rec.assistant || rec.assistant === 'claude') return own;
+  // What the person's Start allows (server/startedrules.mjs): the same each time it starts again.
+  if (!rec.assistant || rec.assistant === 'claude') return rec.rules ? [...own, '--rules', JSON.stringify(rec.rules)] : own;
   const out = ['--assistant', rec.assistant, ...own];
   if (rec.assistant === 'codex') {
     const m = deps.codexModels() || {};

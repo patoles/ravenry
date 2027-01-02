@@ -164,6 +164,7 @@ const AGAIN = (why) => `Ravenry could not read what you marked: ${why} Send the 
 /** A turn over (server/talk.mjs endTurn): what it marked, kept. Returns the words to send back at once, or null. */
 function ended(t, reply, raw, { stopped, again }) {
   if (stopped) return null;
+  t.unread = true;
   const { data, error } = blockOf(raw);
   const plan = data && data.plan && typeof data.plan === 'object' ? planner.validateDraft(data.plan, ruleMap(t)) : null;
   const why = error || (plan && !plan.ok ? plan.error : null);
@@ -264,10 +265,89 @@ const titleOf = (t) => t.title || firstWords(t);
 const agentOf = (t) => { const l = t.lead || talk.leadNow(); return { id: l.assistant, name: talk.nameOfAgent(l.assistant), model: l.model || null, modelName: talk.nameSaid(t, l.assistant, l.model) }; };
 const pathsOf = (t) => ({ ...t.newProject && { name: t.newProject.name, folder: t.newProject.folder } });
 
+// ------------------------------------------------------------ a question said once
+
+const FILLER = new Set('a an the is are am of or and to for me you your i my it this that which one please pick choose say tell answer waiting wait here now question step gate a b c d e f'.split(' '));
+const wordsOf = (x) => oneLine(x).toLowerCase().replace(/[’]/g, "'").match(/[\p{L}\p{N}']+/gu) || [];
+
+/**
+ * An agent's message without the end of it that only says again the question its card asks: every word of those last
+ * paragraphs is in the question or its choices, and most of the question is there. '' when nothing else was said.
+ */
+export function withoutAsk(text, question, choices = []) {
+  const q = new Set(wordsOf(question).filter((w) => !FILLER.has(w)));
+  const known = new Set([...q, ...choices.flatMap(wordsOf)]);
+  if (!q.size) return text;
+  const pars = String(text || '').split(/\n[ \t]*\n/);
+  const met = new Set();
+  let end = pars.length;
+  for (; end > 0; end--) {
+    const ws = wordsOf(pars[end - 1].replace(/^\s*(?:[-*]|\(?[A-Za-z0-9]{1,2}[.):])\s+/gm, ''));
+    if (!ws.every((w) => known.has(w) || FILLER.has(w) || /^\d+$/.test(w))) break;
+    for (const w of ws) if (q.has(w)) met.add(w);
+  }
+  return end < pars.length && met.size >= q.size * 0.6 ? pars.slice(0, end).join('\n\n').trim() : text;
+}
+
+/** The messages as they are shown: what the work said just before a question, without that question. */
+function saidOnce(t, row) {
+  const out = t.messages.map((m) => msgOf(t, m));
+  const clean = (k, question, choices) => { if (k >= 0 && out[k].kind === 'reply' && out[k].work) out[k] = { ...out[k], text: withoutAsk(out[k].text, question, choices) }; };
+  out.forEach((m, k) => { if (m.kind === 'asked') clean(k - 1, m.text, [...(m.choices || []), m.answer || '']); });
+  if (row.state === 'waiting' && ['question', 'pick', 'command', 'secret'].includes(row.waiting.kind)) clean(out.length - 1, row.waiting.text, row.waiting.choices || []);
+  return out.filter((m) => m.kind !== 'reply' || !m.work || m.text);
+}
+
+/** The person answered a question of a conversation's work on its card: the question and the answer, said there. */
+export function answered(work, { question, answer = null, choices = [] }) {
+  const t = talk.list().find((x) => x.work && x.work.id === work);
+  if (!t || !oneLine(question)) return false;
+  // What the work said until then comes first.
+  follow(t);
+  const at = iso();
+  t.messages.push({ id: `asked-${Date.parse(at)}-${t.messages.length}`, kind: 'asked', text: oneLine(question), answer, choices: choices.map(oneLine), at });
+  // Left open until then: it is settled now.
+  for (const i of talk.itemsOf(t.id)) if (i.kind === 'open' && !i.struck && !withoutAsk(i.text, question, choices)) i.struck = { at, settled: true };
+  talk.kept(t);
+  return true;
+}
+
+/** The person has the conversation open: its answer is no longer a new one. */
+export function read(id) {
+  const t = talk.thread(id);
+  if (!t) return false;
+  if (t.unread) { t.unread = false; t.rev = (t.rev || 0) + 1; talk.saveThread(t); }
+  return true;
+}
+
 // ------------------------------------------------------------ its work, followed
+
+/**
+ * A call of the work's that only keeps Ravenry's own plan: its file read or written, the ravenry command, the time
+ * read for it. The person did not ask for those: never a line of what it did.
+ */
+export function ownCall(d, name, input, { plan, folder }) {
+  const isPlan = (f) => { if (!f || !plan) return false; const p = path.resolve(folder || path.dirname(plan), String(f).replace(/^['"]|['"]$/g, '')); return p === plan || (!!folder && p === path.join(folder, path.basename(plan))); };
+  if (!d) return false;
+  if (d.text !== 'Ran') return isPlan(d.file || (['Edited', 'Wrote'].includes(d.text) ? d.code : null)) || (d.text === 'Looked for' && isPlan(input && input.path));
+  const cmd = String((input && (input.command || input.CommandLine)) || d.code);
+  // Each command of the line: all of them must be for the plan alone.
+  // (words in quotes stand as one word: a | in them starts no command)
+  const quoted = [];
+  const bare = cmd.replace(/^(?:\S*\/)?(?:ba|z|da)?sh\s+-l?c\s+(['"])([\s\S]*)\1\s*$/, '$2').replace(/'([^']*)'|"((?:\\.|[^"\\])*)"/g, (_, a, b) => `\u0001${quoted.push(a ?? b) - 1}\u0002`);
+  const whole = (w) => w.replace(/\u0001(\d+)\u0002/g, (_, n) => quoted[n]);
+  const parts = bare.split(/&&|\|\||[;|\n]/).map((x) => x.trim()).filter(Boolean);
+  const aside = (x) => /^(?:cd|pwd|date|echo|true)\b(?!.*[<>])/.test(x);
+  const own = (x) => /^(?:[\w/.~-]*\/)?ravenry\s/.test(x) && !/[<>]/.test(x)
+    || (/^(?:cat|head|tail|sed -n|grep|wc|nl|awk)\b/.test(x) && !/>/.test(x) && ((fs) => fs.length > 0 && fs.every(isPlan))(x.split(/\s+/).slice(1).map(whole).filter((w) => /[./]/.test(w) && !/^-/.test(w))));
+  const filter = (x) => /^(?:head|tail|wc|grep|sort)\b/.test(x) && !/>/.test(x);
+  return parts.length > 0 && !/\$\(|`/.test(cmd) && parts.every((x) => aside(x) || own(x) || filter(x)) && (parts.some(own) || parts.every(aside));
+}
 
 const cursors = new Map(); // worker id -> { pos, lines, asked }
 const PERSON_ELSEWHERE = new Set(['desk', 'phone', 'composer', 'board']);
+
+const planOf = (t) => { const f = t.project && deps.planFile ? deps.planFile(t.project.id) : null; return f ? path.resolve(f) : null; };
 
 /** What the work's sessions said since last time, into the conversation. Returns whether it has new messages. */
 function follow(t) {
@@ -286,7 +366,7 @@ function follow(t) {
       if (e.k === 'you' && PERSON_ELSEWHERE.has(e.by)) { t.messages.push({ id, kind: 'you', text: String(e.text || ''), at: e.at }); add = true; }
       else if (e.k === 'said' && oneLine(e.text)) { const st = workers.statusOf(rec) || {}; t.messages.push({ id, kind: 'reply', text: String(e.text).trim(), at: e.at, partial: false, assistant: rec.assistant || 'claude', model: { name: modelOf(t, rec, st) }, work: true }); add = true; }
       else if (e.k === 'answer' && e.question) { t.messages.push({ id, kind: 'asked', text: oneLine(e.question), answer: e.secret ? null : String(e.text || ''), at: e.at }); add = true; }
-      else if (e.k === 'call') { const d = runners.didWords(e.name, e.input); if (d) w.did = line(t, d, e.at); if (d) c.lines = [...c.lines, w.did].slice(-LINES); }
+      else if (e.k === 'call') { let d = runners.didWords(e.name, e.input); if (ownCall(d, e.name, e.input, { plan: planOf(t), folder: w.folder })) d = null; if (d) w.did = line(t, d, e.at); if (d) c.lines = [...c.lines, w.did].slice(-LINES); }
       else if (e.k === 'you' && !e.steer) c.lines = [];
     }
     c.pos = pos;
@@ -312,16 +392,16 @@ function workState(t) {
   const cur = live.find((s) => s.n === w.plan.current) || null;
   const step = cur ? { n: cur.n, of: w.plan.total, text: cur.text } : null;
   const at = (s) => `${s} step ${step ? step.n : w.plan.current || 1} of ${w.plan.total}`;
-  const wait = (kind, text, card = null) => ({ state: 'waiting', says: text, step, waiting: { kind, text, card } });
+  const wait = (kind, text, card = null, choices = null) => ({ state: 'waiting', says: text, step, waiting: { kind, text, card, ...(choices && choices.length ? { choices } : {}) } });
   if (w.state === 'accepted') return { state: 'done', says: `Done at ${hm(new Date(w.accepted.at))}`, step: null, waiting: null };
   // The note that an agent's version is a new one asks nothing of the person: a card on the Desk, never a wait here.
   const calls = (w.calls || []).map((id) => deps.cards().find((x) => x.id === id) || { id }).filter((c) => !(c.call && c.call.type === 'untested'));
   if (calls.length) {
     const c = calls[0];
     const text = oneLine((c.words && (c.words.head || c.words.title)) || c.title || c.question || 'It has a question');
-    return wait(CARD_KIND[c.kind] || 'question', cut(text, 300), c.id);
+    return wait(CARD_KIND[c.kind] || 'question', cut(text, 300), c.id, (c.options || (c.variants || []).map((v) => v && v.label)).map(oneLine));
   }
-  if (w.gate) return wait('question', w.gate.fileOnly ? `Confirm step ${w.gate.n}` : cut(w.gate.question || w.gate.short, 300));
+  if (w.gate) return wait('question', w.gate.fileOnly ? `Confirm step ${w.gate.n}` : cut(w.gate.question || w.gate.short, 300), null, (w.gate.choices || []).map((x) => oneLine(x && x.text ? x.text : x)));
   if (w.state === 'ready') return wait('check', 'Look at the result');
   if (w.state === 'you' && ((w.asks && w.asks.length) || (w.back && w.back.calls && w.back.calls.length))) return wait('check', w.asks && w.asks.length ? cut(w.asks[0].ask || w.asks[0].text, 300) : 'Look at what did not pass');
   if (w.state === 'checking') return { state: 'working', says: 'Checking the result', step: null, waiting: null };
@@ -336,7 +416,7 @@ function workState(t) {
     if (Date.now() - Date.parse(t.work.movedAt || t.work.at) < 30000) return { state: 'working', says: 'Starting', step, waiting: null };
     return { state: 'idle', says: at('Stopped at'), step, waiting: null };
   }
-  return wait('reply', st && st.error ? cut(st.error, 300) : 'It stopped and waits for your answer');
+  return wait('reply', st && st.error ? cut(st.error, 300) : 'Answered');
 }
 const stepsLive = (w) => w.planSteps || [];
 
@@ -371,6 +451,8 @@ export function rowOf(t) {
     did: doing ? { text: oneLine(`${doing.text} ${doing.code}`), at: doing.at } : null,
     waiting: v.waiting, work: t.work ? t.work.id : null, surfaceId: (rec && rec.surfaceId) || (t.work && t.work.surfaceId) || null,
     from: from ? { id: from.id, title: titleOf(from) } : null,
+    // An answer come since the person last had it open (POST /api/desk/seen with its key, talk:<id>).
+    unread: !!t.unread && v.state === 'idle',
     at: t.work && t.work.at > t.at ? t.work.at : t.at, createdAt: t.startedAt,
   };
 }
@@ -419,7 +501,7 @@ export function view(id) {
   const done = row.state === 'done';
   return {
     ...row,
-    messages: t.messages.map((m) => msgOf(t, m)),
+    messages: saidOnce(t, row),
     doing,
     plan: t.plan ? { rev: t.plan.rev, title: t.plan.title, steps, startedAt: t.plan.startedAt || null, removed: t.plan.removed || 0 } : null,
     decided: items.filter((i) => i.kind === 'decided').map(itemOf),

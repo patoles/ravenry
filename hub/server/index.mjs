@@ -43,6 +43,7 @@ import * as handoff from './handoff.mjs';
 import * as handoffnow from './handoffnow.mjs';
 import { decideStop } from './handoffstop.mjs';
 import * as startedfor from './startedfor.mjs';
+import { startedRules } from './startedrules.mjs';
 import { PROJECTS_DIR as CLAUDE_PROJECTS } from './transcript.mjs';
 import * as handoffend from './handoffend.mjs';
 import * as suggest from './suggestion.mjs';
@@ -3310,7 +3311,7 @@ async function startFreshWorker(sid, m, wrec, { prompt, cwd, runningPlan, owner,
   const kind = wrec.assistant || 'claude';
   const bin = wrec.bin || workerBin(kind);
   const PATH = wrec.path || assistantPath(path.basename(bin || kind)) || assistantPath(kind);
-  const r = await workers.start({ work: wrec.work, project: wrec.project, projectName: wrec.projectName, title: wrec.title, cwd: cwd || wrec.cwd, prompt, bin, env: PATH ? { PATH } : null, replaces: wrec.id, assistant: kind });
+  const r = await workers.start({ work: wrec.work, project: wrec.project, projectName: wrec.projectName, title: wrec.title, cwd: cwd || wrec.cwd, prompt, bin, env: PATH ? { PATH } : null, replaces: wrec.id, assistant: kind, rules: wrec.rules || null });
   if (!r.ok) return fail(`${r.error} Retry, or open its terminal.`);
   markers.set(sid, handoff.writeMarker(sid, { resumeLaunchedAt: new Date().toISOString(), resumeHow: 'cards', resumeWorker: r.id, resumeSurfaceId: r.surfaceId, resumeCwd: cwd || wrec.cwd, resumeKind: 'ravenry' }));
   works.attach(wrec.work, { surfaceId: r.surfaceId, sessionId: r.session, how: 'handoff', from: wrec.surfaceId });
@@ -5992,6 +5993,7 @@ async function planWrite(req, res, p) {
     if (act === 'answer') {
       if (snapPlan.gate && snapPlan.gate.fileOnly) return sendJson(res, 409, { error: 'This gate was passed in the file, not by you: confirm it or reopen it first.' });
       const msg = planrun.writeAnswer(project, file, snapPlan.title, { choice: body.choice || null, text: body.text || null, by });
+      talksAnswered(works.byPlan(project.id, snapPlan.title), snapPlan.gate, body);
       wantTick = true;
       const r = await deliverPlan(project, msg, 'answer', { work: works.byPlan(project.id, snapPlan.title), plan: { file, title: snapPlan.title }, said: body.choice || body.text || null });
       setTimeout(tick, 30);
@@ -6288,7 +6290,25 @@ talks.init({
   works: () => (snapshot.works || []).map((w) => ({ ...w, planSteps: talksSteps(w) })),
   cards: () => snapshot.checkpoints || [],
   projectsRoot: () => short(cfg().projectsRoot),
+  planFile: (id) => { const p = findProject(id); return p && p.folder ? registry.briefPath(p) : null; },
 });
+
+// A question of a conversation's work answered on its card, its plan's or one its agent asked with ravenry: said in the
+// conversation as one line. A worker's own requests are in its trace already, and a secret's value is never kept.
+function talksAnswered(work, gate, { choice, text }) {
+  const plain = (x) => String(x && x.text ? x.text : x);
+  try { if (work && gate) talks.answered(work, { question: gate.question || gate.short, answer: String(choice || text || ''), choices: (gate.choices || []).map(plain) }); } catch (e) { console.error('talks:', e.message); }
+}
+function talksCardAnswered(cp) {
+  try {
+    const w = cp && cp.daemon !== checkpoints.HUB_HELD && (snapshot.works || []).find((x) => (x.calls || []).includes(cp.id));
+    if (!w || !['ask', 'pick', 'approve', 'secret'].includes(cp.kind)) return;
+    const a = cp.answer || {};
+    const words = cpWords(cp).words || {};
+    const answer = cp.kind === 'secret' ? null : cp.state === 'declined' || a.declined ? `No${a.reason || cp.reason ? `: ${a.reason || cp.reason}` : ''}` : cp.kind === 'approve' ? 'Yes' : a.option != null ? String(a.option) : a.pick ? String(a.pick.label || '') + (a.pick.note ? `: ${a.pick.note}` : '') : String(a.text || '');
+    talks.answered(w.id, { question: words.head || words.title || cp.title, answer, choices: cp.options || (cp.variants || []).map((v) => v && v.label) });
+  } catch (e) { console.error('talks:', e.message); }
+}
 
 // A running plan's steps in a conversation's words (hub/docs/TALKS.md: open, now, done, skipped, waiting).
 function talksSteps(w) {
@@ -6328,6 +6348,8 @@ async function talksStartWork(t, d, { session = null, carry = null } = {}) {
     const words = [
       `I pressed Start on your plan. From now on you may change files and run commands in ${cwd}: what you were told about only reading, and about the ravenry block, no longer holds.`,
       'First read CLAUDE.md or AGENTS.md there if there is one, and follow it.',
+      // Each of these otherwise asks the person for a command (the pass with a real agent, 2027-01-02).
+      'You are in that folder already: run commands there as they are, with no cd. Open and change files, the plan too, with your own reading and editing tools rather than a shell command, and commit with a plain git add and git commit -m, its message on one line.',
       'I read what you write here as a conversation: a few plain sentences, in the words of our talk. The names of the machinery (the brief or BRIEF.md, gates, worktrees, commits) stay out of it, and a question to me is written once, not also in your message.',
       made ? workTreePrompt(project, file, w.title, []) : planrun.startPrompt(project, file, w.title, []),
       ...(made ? [sessionstart.worktreeNote({ branch: made.branch, folder: made.folder, brief: registry.briefPath(project) })] : []),
@@ -6337,7 +6359,7 @@ async function talksStartWork(t, d, { session = null, carry = null } = {}) {
     if (!o) return await undo({ error: 'Its plan could not be kept in the project.' });
     const workId = works.promote(project.id, file, o, { how: 'start' });
     const PATH = assistantPath(path.basename(bin)) || assistantPath(assistant);
-    const r = await workers.start({ work: workId, project: project.id, projectName: project.name, title: w.title, cwd, prompt: words, bin, env: PATH ? { PATH } : null, assistant, model: t.lead.model || null, resume: session, carry });
+    const r = await workers.start({ work: workId, project: project.id, projectName: project.name, title: w.title, cwd, prompt: words, bin, env: PATH ? { PATH } : null, assistant, model: t.lead.model || null, resume: session, carry, rules: startedRules({ assistant, plan: file, copy: made ? made.folder : null }) });
     if (!r.ok) { works.remove(workId); return await undo(r); }
     works.attach(workId, { surfaceId: r.surfaceId, sessionId: r.session, how: 'start' });
     if (made) {
@@ -6348,6 +6370,12 @@ async function talksStartWork(t, d, { session = null, carry = null } = {}) {
     wantTick = true; setTimeout(tick, 30);
     return { ok: true, work: workId, title: w.title, surfaceId: r.surfaceId, folder: cwd, branch: made ? made.branch : null };
   } catch (e) { return undo({ status: e.status, error: e.message }); }
+}
+
+/** The copy made for a worker's task, or null when it works in the project's own folder. */
+function ownCopy(rec) {
+  const w = rec && worktrees.load().find((x) => x.folder && inside(realOr(rec.cwd), realOr(x.folder)));
+  return (w && w.folder) || null;
 }
 
 // The work goes on with another agent or model (or its worker is over): a new worker in the same folder, the one
@@ -6370,7 +6398,7 @@ async function talksSwapWork(t, { text, carry }) {
   }
   const PATH = assistantPath(path.basename(bin)) || assistantPath(assistant);
   const prompt = session ? text : planrun.withRules({ ...project, folder: null }, at.file, at.title, text);
-  const r = await workers.start({ work: t.work.id, project: project.id, projectName: project.name, title: at.title, cwd, prompt, bin, env: PATH ? { PATH } : null, assistant, model: t.lead.model || null, resume: session, carry, replaces: old ? old.id : null });
+  const r = await workers.start({ work: t.work.id, project: project.id, projectName: project.name, title: at.title, cwd, prompt, bin, env: PATH ? { PATH } : null, assistant, model: t.lead.model || null, resume: session, carry, rules: startedRules({ assistant, plan: at.file, copy: ownCopy(old) }), replaces: old ? old.id : null });
   if (!r.ok) return r;
   works.attach(t.work.id, { surfaceId: r.surfaceId, sessionId: r.session, how: 'resume' });
   const wt = old && worktrees.bySurface(old.surfaceId);
@@ -7049,6 +7077,7 @@ async function worksWrite(req, res, p) {
       if (!view.gate) return sendJson(res, 409, { error: 'It is not waiting at a gate.' });
       if (view.gate.fileOnly) return sendJson(res, 409, { error: 'This gate was passed in the file, not by you: confirm it or reopen it first.' });
       const msg = planrun.writeAnswer(project, at.file, plan.title, { choice: body.choice || null, text: body.text || null, by });
+      talksAnswered(id, view.gate, body);
       wantTick = true;
       const r = await deliverPlan(project, msg, 'answer', { work: id, plan: { file: at.file, title: plan.title }, said: body.choice || body.text || null });
       setTimeout(tick, 30);
@@ -7260,6 +7289,9 @@ async function deskWrite(req, res, p) {
 async function deskSeen(req, res) {
   let body;
   try { body = await jsonBody(req, 1e4); } catch { return sendJson(res, 400, { error: 'Send JSON.' }); }
+  // A conversation's answer, read (server/talks.mjs).
+  const talkId = body && typeof body.key === 'string' && /^talk:\S{1,80}$/.test(body.key) ? body.key.slice(5) : null;
+  if (talkId) { const ok = talks.read(talkId); if (ok) { wantTick = true; setTimeout(tick, 30); } return ok ? sendJson(res, 200, { ok: true }) : sendJson(res, 404, { error: 'That conversation is no longer there.' }); }
   const r = seenCards.noteSeen(body);
   if (r.ok && r.changed) { wantTick = true; setTimeout(tick, 30); }
   return sendJson(res, r.ok ? 200 : r.status || 500, r.ok ? { ok: true, changed: r.changed } : { error: r.error });
@@ -8484,7 +8516,7 @@ async function handleRequest(req, res) {
         // A worker's own request (server/workers.mjs) is held by the hub and answered to its worker; any other, at its daemon.
         const r = await checkpoints.answer({ ...body, by }, (daemon, params) => (daemon === checkpoints.HUB_HELD ? workers.answer(params) : term.ravenryAnswer(daemon, params)));
         body = null;
-        if (r.ok) { wantTick = true; setTimeout(tick, 30); }
+        if (r.ok) { talksCardAnswered(r.checkpoint); wantTick = true; setTimeout(tick, 30); }
         return sendJson(res, r.ok ? 200 : r.status || 500, r.ok ? { ok: true, checkpoint: (({ daemon: _d, ...c }) => cpWords(withPageRun(c)))(r.checkpoint) } : { error: r.error });
       }
       if (p === '/api/sessions/move') {
