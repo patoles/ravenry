@@ -71,6 +71,7 @@ import { derive, checksOf, oneLine, hm, fromTalk, talkLine, planNow } from './pl
 import { deskSteps } from './plansteps.mjs';
 import * as side from './sidebar.mjs';
 import { busyWords } from './nowline.mjs';
+import { noWords } from './conversations.mjs';
 
 export const FILE = path.join(RAVENRY_HOME, 'works.json');
 
@@ -910,7 +911,7 @@ export function deskView(projects, list = [], checkpoints = [], { now = Date.now
         // said, Wait and the words waiting (server/awaywork.mjs note).
         away: s.machine && s.away && s.away.how ? { machine: s.away.machine || s.machine, how: s.away.how, since: s.away.since || null } : null,
         // A worker on cards has no screen title (its pane's is its log's): its piece of work's.
-        title: (s.stream && work ? ((works.find((w) => w.id === work) || {}).title || null) : null) || s.topic || p.name, state: s.state, board, group, ask, question,
+        title: (s.stream && work ? ((works.find((w) => w.id === work) || {}).title || null) : null) || (s.topic && !noWords(s.topic) ? s.topic : null) || p.name, state: s.state, board, group, ask, question,
         // What it asks in words: the question, else the dialog's own question.
         waitsWith: ask === 'question' ? question : dialogQ,
         options: callOptions(ask, w.quick),

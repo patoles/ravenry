@@ -180,8 +180,10 @@ export function store({ claude, codex, ravenryHome, home = os.homedir(), standin
 }
 
 const EMPTY = /\b(brief|hand-?offs?|continu\w*|resum\w*|pick\w*|up|read\w*|sessions?|works?|working|from|the|an?|and|of|in|on|to|for|this|tasks?|projects?|next|steps?|start\w*|follow\w*|instructions?|files?|md|previous|new|fresh|where|it|left|off)\b/gi;
+/** No word in it: a time, a number, the start of a link ("9:41: http", a name cut out of a message). */
+export const noWords = (t) => !String(t || '').replace(/https?\b/gi, '').replace(/[^\p{L}]+/gu, '');
 /** Says only that it goes on from a file or from another conversation ("BRIEF.md hand-off continuation"). */
-export const namesNothing = (t) => /\b(brief|hand-?off|continu\w*|resum\w*)/i.test(t) && !String(t).replace(EMPTY, ' ').replace(/[^\p{L}\p{N}]+/gu, '');
+export const namesNothing = (t) => noWords(t) || /\b(brief|hand-?off|continu\w*|resum\w*)/i.test(t) && !String(t).replace(EMPTY, ' ').replace(/[^\p{L}\p{N}]+/gu, '');
 const cut = (t) => (t.length > 70 ? t.slice(0, 67).replace(/\s+\S*$/, '') + '...' : t);
 const lineOf = (text, ok = () => true) => String(text || '').split('\n').map((l) => l.replace(/^[#>*\s-]+/, '').replace(/\s+/g, ' ').trim()).find((l) => l && ok(l)) || '';
 

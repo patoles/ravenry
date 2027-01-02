@@ -150,7 +150,8 @@ check('what one says: title, assistant, project, folder, branch, a copy, when, i
 check('a copy inside the project, and one beside it with another name: each its project\'s', of(S4).project?.id === 'garden' && of(S4).copy === true && of(S2).project?.id === 'recipes' && of(S2).copy === true, JSON.stringify([of(S4), of(S2)]));
 check('Codex: its own title for it, its project, not a copy', of(S3).title === 'The planting calendar' && of(S3).assistant === 'codex' && of(S3).project?.id === 'garden' && of(S3).copy === false, JSON.stringify(of(S3)));
 {
-  const { titleOf } = await import('../server/conversations.mjs');
+  const { titleOf, noWords } = await import('../server/conversations.mjs');
+  check('a name with no word in it (a time and the start of a link) is none; a version with words, or one not in Latin letters, is', noWords('9:41: http') && noWords('1.1.0') && !noWords('1.1.0 released') && !noWords('買い物'), '');
   const st = { nameOf: (r) => r.custom || r.ai || null };
   const got = [{ ai: 'BRIEF.md hand-off continuation', prompt: 'Read BRIEF.md and continue', last: 'The reminder no longer comes twice. I added a test.', lastBy: 'assistant' },
     { ai: 'Session continuation', prompt: 'continue', last: 'Make the buttons bigger', lastBy: 'you' }, { ai: 'Continue the timer page', prompt: 'x', last: 'Done.', lastBy: 'assistant' },
