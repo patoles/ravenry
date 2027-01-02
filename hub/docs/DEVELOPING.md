@@ -551,11 +551,16 @@ The top bar switches views; each view lives in the URL (`#/objectives`,
   Add as note work with a brief there like with a BRIEF.md (the hook asks
   for a bullet in its Hand-off section and does not ask to commit it).
 - **New project** (top bar): name, kind (chips or your own words, so a
-  non-game project fits), goal, done means, first milestones, project rules.
+  non-game project fits; none is picked for you, and none is written unless
+  you choose one), goal (not asked for an existing folder), done means, first
+  milestones, project rules.
   Start makes `<projects root>/<slug>` (git init; the root is below, "Where
   new projects go"), writes BRIEF.md, adds the
   registry entry and opens a NEW cmux workspace (not focused) running
-  `claude 'Read BRIEF.md and start on the first milestone.'`; on a board in
+  `claude 'Read BRIEF.md and start on the first milestone.'` (with no
+  milestone given: a new folder's session writes the first one from the goal;
+  an existing folder's looks through the project, says what it found and asks
+  what you want to do); on a board in
   iTerm2 mode, a NEW iTerm2 tab in its current window that runs
   `cd <folder> && claude '...'`. The Folder row
   under Name ([docs/design/NewProjectFolder.dc.html](design/NewProjectFolder.dc.html),

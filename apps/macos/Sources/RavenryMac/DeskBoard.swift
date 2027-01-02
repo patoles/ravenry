@@ -259,7 +259,7 @@ extension Board {
     /// Esc on the Desk: New work closes, a field lets go, the detail closes, then All projects.
     func deskEscape() -> Bool {
         let w = ws.window
-        if let s = newWorkSheet { s.cancel(); return true }
+        if let s = newWorkSheet { s.close(); return true }
         if desk.pageView === deskFiles, deskFiles.sheetView != nil { deskFiles.closeSheet(); note("desk: esc, page sheet"); return true }
         if let tv = w.firstResponder as? NSTextView, tv.isFieldEditor, let f = tv.delegate as? NSView, f.isDescendant(of: desk) {
             w.makeFirstResponder(desk)

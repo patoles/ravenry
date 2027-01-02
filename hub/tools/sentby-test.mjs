@@ -102,7 +102,7 @@ const mine = sMine.args[sMine.args.length - 1];
 check('the person\'s own first words and the worktree note: their words, the note folded', J(of(mine)) === J({ said: 'Fix the footer spacing', what: 'worktree' }), mine);
 check('the worktree note alone: "Started in its own worktree"', of(sessionstart.worktreeNote(wt)).said === 'Started in its own worktree');
 check('a plan started in a worktree: "Started the plan"', of(`${start} ${sessionstart.worktreeNote(wt)}`).said === 'Started the plan “Competitors and feasibility”');
-check('a new project\'s first words: "Started the project"', of('Read BRIEF.md and start on the first milestone.').said === 'Started the project');
+check('a new project\'s first words: "Started the project", with milestones, without, and in a folder that was there', ['Read BRIEF.md and start on the first milestone.', 'Read BRIEF.md, write its first milestone from the goal and start on it.', 'Read BRIEF-lamp.md and look through this project. Tell me in a few lines what you found, then ask me what I want to do. Change nothing before I answer.'].every((x) => of(x).said === 'Started the project'));
 
 // ------------------------------------------------------------ reviews, checks, a pane's seconds
 check('a review comment: the comment', of(worktrees.commentText({ file: 'src/a.js', line: 4, text: 'Name this\nbetter' })).said === 'Name this better');

@@ -82,6 +82,8 @@ final class DeskChat: NSObject {
     /// Read again every few seconds while the session works and the chat is shown.
     var working = false { didSet { if working != oldValue { retime() } } }
     var active = false { didSet { if active != oldValue { retime() } } }
+    /// Its chat is not there yet but comes (the hub's `soon`): read again every 2 s until it is.
+    private var soon = false { didSet { if soon != oldValue { retime() } } }
     private var timer: Timer?
     private var rowSig = ""
     private var signature = ""
@@ -213,6 +215,7 @@ final class DeskChat: NSObject {
                 guard let self else { return }
                 guard code == 200, let its = j["items"] as? [[String: Any]] else {
                     self.fetching = false
+                    self.soon = !self.loaded && j["soon"] as? Bool ?? false
                     if !self.loaded { self.error = j["error"] as? String ?? t("desk.chatCantRead"); self.render(force: true) }
                     self.log.append("read \(code)")
                     if self.again { self.again = false; self.refresh() }
@@ -232,6 +235,7 @@ final class DeskChat: NSObject {
                 if b == nil { more = false } else if let stop, let n = Int(b!), n > stop { more = true } else { more = false }
                 if more { step(b); return }
                 self.fetching = false
+                self.soon = false
                 self.items = acc
                 self.reachedStart = b == nil
                 self.oldest = b
@@ -353,8 +357,8 @@ final class DeskChat: NSObject {
     private func retime() {
         timer?.invalidate()
         timer = nil
-        guard active, working || commandRunning else { return }
-        let tm = Timer(timeInterval: commandRunning ? 2 : 4, repeats: true) { [weak self] _ in self?.tickRunning(); self?.refresh() }
+        guard active, working || commandRunning || soon else { return }
+        let tm = Timer(timeInterval: commandRunning || soon ? 2 : 4, repeats: true) { [weak self] _ in self?.tickRunning(); self?.refresh() }
         RunLoop.main.add(tm, forMode: .common)
         timer = tm
     }

@@ -14,7 +14,13 @@ enum Words {
 
     static func t(_ key: String, _ vars: [String: String] = [:]) -> String {
         guard key != "$comment", let s = words[key] as? String else { return key }
-        return vars.reduce(s) { $0.replacingOccurrences(of: "{\($1.key)}", with: $1.value) }
+        return vars.reduce(s) { said, v in
+            let hole = "{\(v.key)}"
+            var said = said
+            // A value that is not known leaves no space before the stop or the comma after it ("It asked you .").
+            if v.value.isEmpty { for stop in [".", ",", ";"] { said = said.replacingOccurrences(of: " \(hole)\(stop)", with: stop) } }
+            return said.replacingOccurrences(of: hole, with: v.value)
+        }
     }
 }
 

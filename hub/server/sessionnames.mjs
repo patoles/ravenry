@@ -66,6 +66,18 @@ export function readNameFiles(dir = sessionsDir(), cache = new Map()) {
   return out;
 }
 
+// The session Claude Code says a process runs (its file, whether it bears a
+// name or not), or null. A file from before the process started is an older
+// process's of the same pid.
+export function processSession(pid, startedAt, dir = sessionsDir()) {
+  if (!pid || !startedAt) return null;
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(dir, `${pid}.json`), 'utf8'));
+    if (!(Number(j.startedAt) >= Date.parse(startedAt) - 2000) || !UUID.test(String(j.sessionId || ''))) return null;
+    return String(j.sessionId).toLowerCase();
+  } catch { return null; } // none, or half written
+}
+
 // The session a name file's process runs now: the newest session its hook
 // events name with that pid since the process started, else the file's own.
 export function sessionOf(file, evAll) {

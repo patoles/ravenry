@@ -196,6 +196,26 @@ try {
   const bf = reg().projects.find((p) => p.id === 'second-tenant');
   check('existing folder with a BRIEF.md nobody registered: its own BRIEF-<id>.md, the old one kept', x.status === 200 && fs.existsSync(path.join(BRIEFED, 'BRIEF-second-tenant.md')) && /Someone else/.test(fs.readFileSync(path.join(BRIEFED, 'BRIEF.md'), 'utf8')) && bf.brief === 'BRIEF-second-tenant.md');
 
+  // ---- a folder with code in it, nothing said but its name: no goal asked, nothing made up for the session
+  const CODE = path.join(PROJECTS, 'code-there');
+  fs.mkdirSync(CODE);
+  fs.writeFileSync(path.join(CODE, 'BRIEF.md'), '# Somebody\'s own brief\n\nGoal: Kept as it is.\n');
+  const codeBefore = hash(path.join(CODE, 'BRIEF.md'));
+  const bare = { goal: '', kind: '', kindText: '', milestones: '', doneMeans: '', rules: '' };
+  x = await api('/api/project/new', { name: 'Code there', ...bare, existingFolder: CODE });
+  const cb = path.join(CODE, 'BRIEF-code-there.md');
+  const cbt = fs.existsSync(cb) ? fs.readFileSync(cb, 'utf8') : '';
+  check('existing folder, no goal: made', x.status === 200 && x.j.id === 'code-there', JSON.stringify(x.j));
+  check('existing folder, no goal, no kind, no milestone: its brief claims none of them', /^# Code there\n/.test(cbt) && !/Kind:|Goal:|milestone/i.test(cbt) && /## Next step\n- Ask what to do first/.test(cbt), cbt);
+  check('the BRIEF.md that was in the folder is byte for byte as it was', hash(path.join(CODE, 'BRIEF.md')) === codeBefore);
+  const first = create.firstPrompt ? create.firstPrompt('BRIEF-code-there.md', { milestones: false, there: true }) : '(none)';
+  check('its session is told to look and ask, never that a milestone is there', /^Read BRIEF-code-there\.md and look through this project\./.test(first) && /ask me what I want to do/.test(first) && !/milestone/.test(first), first);
+  check('with milestones it starts on the first, as before', create.firstPrompt && create.firstPrompt('BRIEF.md', { milestones: true, there: true }) === 'Read BRIEF.md and start on the first milestone.' && !/start on the first milestone/.test(create.firstPrompt('BRIEF.md', { milestones: false, there: false })));
+  x = await api('/api/project/new', { name: 'Nothing said', ...bare });
+  check('a new folder still needs its goal', x.status === 400 && /goal/i.test(x.j.error) && !fs.existsSync(path.join(PROJECTS, 'nothing-said')), `${x.status} ${x.j.error}`);
+  x = await api('/api/project/new', { name: 'Kind typed', ...bare, kind: 'Other', kindText: 'A lamp', existingFolder: CODE });
+  check('a kind the person typed is written', x.status === 200 && /Kind: A lamp/.test(fs.readFileSync(path.join(CODE, 'BRIEF-kind-typed.md'), 'utf8')), JSON.stringify(x.j));
+
   // ---- the new-folder path, as before
   x = await api('/api/project/new', form('Taken'));
   check('new folder: a non-empty folder is refused and points at Existing', x.status === 409 && x.j.code === 'exists' && /already exists and is not empty\. Pick it under Existing/.test(x.j.error), x.j.error);

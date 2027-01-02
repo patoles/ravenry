@@ -17,6 +17,9 @@ import { shown } from './sessions-view.js';
 export const esc = (s) => String(shown(s) ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const svg = (d, w = 16, extra = '') => `<svg class="ic" width="${w}" height="${w}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra}>${d}</svg>`;
+// A session's title beside its project's name: nothing when it is that name again (a session nobody titled is called by
+// its project's), so the name is said once.
+export const ownTitle = (project, title) => { const k = (s) => String(s || '').trim().toLowerCase(); return k(title) === k(project) ? '' : title || ''; };
 // A folded section's chevron (the iPad sidebar's Idle, the Desk's Done today): shut, then open.
 export const FOLD = { shut: '<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>', open: '<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg>' };
 export const DI = {
@@ -859,13 +862,14 @@ ${rows([row(`data-dk="draft-send" data-dk-key="${K}"`, t('desk.draftSend'), { ke
   // A worker's request names who asks after the work: "Chord detection · Claude Code, Opus 5.5".
   const own = x.type === 'cp' && (x.cp.kind === 'permission' || x.cp.kind === 'call' || ((x.cp.kind === 'ask' || x.cp.kind === 'pick' || x.cp.kind === 'secret') && x.cp.question));
   const who = own ? workerWho(x) : '';
-  const ttl = [x.title, who].filter(Boolean).join(' · ');
+  const own1 = ownTitle(x.projectName, x.title);
+  const ttl = [own1, who].filter(Boolean).join(' · ');
   const mach = (x.row && x.row.machine) || (x.cp && x.cp.machine) || null;
   const kind = (x.row && x.row.machineKind) || (x.cp && x.cp.machineKind) || null;
   const away = (x.row && x.row.away) || null;
-  const head = `<div class="dk-hd"${headLink(chat, [x.projectName, x.title].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}${machineTag(mach, t, kind, away)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}${away ? awayLines(away, o) : ''}</div></div>`;
+  const head = `<div class="dk-hd"${headLink(chat, [x.projectName, own1].filter(Boolean).join(', '), o)}><div class="who"><div class="dk-proj">${esc(x.projectName)}${machineTag(mach, t, kind, away)}</div>${ttl ? `<div class="dk-ttl">${esc(ttl)}</div>` : ''}${away ? awayLines(away, o) : ''}</div></div>`;
   const footer = foot && foot !== '<span></span>' ? `<div class="dk-foot${own ? ' own' : ''}">${foot}</div>` : '';
-  return `<article class="dk-card" data-dk-card="${K}" data-dk-pn="${esc(x.projectName || '')}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(`${x.projectName}: ${x.title || ''}`)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
+  return `<article class="dk-card" data-dk-card="${K}" data-dk-pn="${esc(x.projectName || '')}"${chat ? ` data-dk-chat="${esc(chat)}"${x.type === 'back' ? ' data-dk-last="1"' : ''}` : ''} aria-label="${esc(own1 ? `${x.projectName}: ${own1}` : x.projectName)}">${callLead(x, o)}<div class="i-in">${head}${body}${say}${footer}${busy ? `<div class="dk-busy">${esc(t('desk.sending'))}</div>` : ''}</div></article>`;
 }
 
 const CHEV_UP = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l5-5 5 5"/></svg>';
@@ -1434,7 +1438,7 @@ export function chatHtml(items, o) {
     }
   }
   // Nothing read yet: its first read did not come back and is read again (`retry`), the hub cannot read it, or nothing said.
-  if (!(items || []).length && !o.loading && !o.think) out.push(`<p class="dk-empty">${esc(t(o.retry ? 'desk.chatRetrying' : o.error ? 'desk.chatCantRead' : 'desk.chatNothing'))}</p>`);
+  if (!(items || []).length && !o.loading && !o.think) out.push(`<p class="dk-empty">${esc(t(o.retry ? 'desk.chatRetrying' : o.soon ? 'desk.chatSoon' : o.error ? 'desk.chatCantRead' : 'desk.chatNothing'))}</p>`);
   // A chat shown from what this page kept (or read before) whose read of what is new did not come back: said under its
   // last items while it is read again, so what shows is never taken for all there is.
   else if (o.retry && (items || []).length) out.push(`<p class="ch-st ch-retry">${esc(t('desk.chatRetrying'))}</p>`);

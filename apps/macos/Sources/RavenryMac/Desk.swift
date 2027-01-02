@@ -263,6 +263,13 @@ enum DK {
     }
     /// The panel's title: the project, the title under it; its machine away (F4, the asleep picture A), that state under
     /// them, how long on the right.
+    /// A session's title beside its project's name: nil when it is that name again (a session nobody titled is called by
+    /// its project's), so the name is said once.
+    static func ownTitle(_ project: String, _ title: String?) -> String? {
+        func k(_ s: String) -> String { s.trimmingCharacters(in: .whitespaces).lowercased() }
+        guard let title, !k(title).isEmpty, k(title) != k(project) else { return nil }
+        return title
+    }
     static func panelTitle(_ project: String, _ title: String, machine: String? = nil, kind: String? = nil, away: DeskAway? = nil) -> NSView {
         let name = text(project, 19, "tx", .bold)
         let state: NSView? = away.map { a in
@@ -271,7 +278,7 @@ enum DK {
             l.setAccessibilityLabel(awayHead(a))
             return l
         }
-        return vstack([machine.map { hstack([name, machineTag($0, kind: kind, away: away), spring()], spacing: 8) } ?? name, text(title, 14, "tx2"), state], spacing: 3)
+        return vstack([machine.map { hstack([name, machineTag($0, kind: kind, away: away), spring()], spacing: 8) } ?? name, ownTitle(project, title).map { text($0, 14, "tx2") }, state], spacing: 3)
     }
     /// Its machine away, in words (docs/REMOTE.md, F4): "studio Mac is asleep since 14:02", "No answer from devbox since 14:20".
     static func awayHead(_ a: DeskAway) -> String {
@@ -709,6 +716,32 @@ final class DeskListFade: NSView {
 }
 
 final class DeskView: Box {
+    /// A sheet over the Desk (New work, a picture shown larger) stays in front: whatever opens while it is up (a
+    /// session's panel, a page's band) goes under it, and is there once it closes (2027-01-02: a panel came over New
+    /// work, on the plan's words and Start).
+    /// AppKit places a view below another by adding it first, through addSubview again: `placing` lets that one by.
+    private var placing = false
+    override func addSubview(_ v: NSView) {
+        let sheet = placing ? nil : v is NewWorkSheet ? nil : subviews.first { $0 !== v && ($0 is NewWorkSheet || ($0 is DeskPictureView && !(v is DeskPictureView))) }
+        guard let sheet else { super.addSubview(v); return }
+        placing = true
+        super.addSubview(v, positioned: .below, relativeTo: sheet)
+        placing = false
+    }
+
+    /// A page file's own sheet lies in its page: while one is open the panel waits under the page, then is over it again.
+    func orderPanel() {
+        guard let d = detail, d.superview === self, let p = pageView, p.superview === self,
+              let di = subviews.firstIndex(of: d), let pi = subviews.firstIndex(of: p) else { return }
+        let under = (p as? FilePage)?.sheetView != nil
+        guard under != (di < pi) else { return }
+        // Over the page again: in front of all, where it opened.
+        guard under else { addSubview(d); return }
+        placing = true
+        super.addSubview(d, positioned: .below, relativeTo: p)
+        placing = false
+    }
+
     var host: DeskHost?
     /// The project the main column is filtered to (nil: all projects). The projects column never changes with it.
     private(set) var scope: String?
@@ -1973,6 +2006,7 @@ final class DeskView: Box {
             if let d { if d.superview !== self { d.translatesAutoresizingMaskIntoConstraints = true; addSubview(d) }; d.isHidden = false }
         }
         detail = d
+        orderPanel()
         // The selection drawn where it is (the parts' rows that show it).
         applySel()
         step("detail")
@@ -2766,7 +2800,8 @@ final class DeskView: Box {
     /// a press on its text does what it did (`press`), its controls their own.
     func callShell(_ h: CallHead, _ body: [NSView?], key: String, press: @escaping () -> Void) -> NSView {
         var head: [NSView?] = [h.machine.map { hstack([DK.headline(h.project, 15), DK.machineTag($0, kind: h.machineKind, away: h.away), spring()], spacing: 8) } ?? DK.headline(h.project, 15)]
-        if let tt = h.title, !tt.isEmpty { head.append(yields(label(tt, Fonts.pt(13), "tx2"), fill: false)) }
+        let title = DK.ownTitle(h.project, h.title)
+        if let tt = title { head.append(yields(label(tt, Fonts.pt(13), "tx2"), fill: false)) }
         // Its machine away (F4): the state under the title, an answer goes once it is back.
         if let a = h.away { head.append(hstack([Icon(a.mark, a.tint, size: 12), yields(label(DK.awayHead(a), Fonts.pt(12.5, .semibold), a.tint)), spring()], spacing: 5)) }
         let inner = vstack([vstack(head, spacing: 2)] + body, spacing: 11, insets: NSEdgeInsets(top: 12, left: 14, bottom: 14, right: 14))
@@ -2785,7 +2820,7 @@ final class DeskView: Box {
         // folded again at the next tick (2026-12-07: "can't uncollapse the card (immediately collapses again)").
         let p = pressable(b, key: drawingPanel ? "panel:\(key)" : key) { [weak self] in self?.seenTouched(key); press() }
         (p as? DeskPress)?.key = key
-        p.setAccessibilityLabel([h.project, h.title ?? ""].filter { !$0.isEmpty }.joined(separator: ": "))
+        p.setAccessibilityLabel([h.project, title ?? ""].filter { !$0.isEmpty }.joined(separator: ": "))
         return p
     }
 

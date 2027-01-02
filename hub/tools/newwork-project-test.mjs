@@ -104,6 +104,17 @@ try {
   const again = await post('/api/plan/draft', { goal: SENT, newProject: { name: 'Garden planner' } });
   check('the same name again is a project now: refused, nothing more made', again.status === 409 && again.j.code === 'project' && regNow().length === reg0 + 1, JSON.stringify(again));
 
+  // An unfinished plan is never written over unasked: the answer is that plan, and Start over names it (over).
+  const one = (await get('/api/plan/draft?projectId=garden-planner')).j.draft;
+  const second = await post('/api/plan/draft', { goal: 'The pump says when it is dry', projectId: 'garden-planner' });
+  const still = (await get('/api/plan/draft?projectId=garden-planner')).j.draft;
+  check('a second plan asked for while one is unfinished: refused with that plan, nothing thrown away', second.status === 409 && second.j.code === 'unfinished' && second.j.draft && second.j.draft.id === one.id && still && still.id === one.id && still.steps.length === one.steps.length, JSON.stringify(second.j).slice(0, 300));
+  const stale = await post('/api/plan/draft', { goal: 'The pump says when it is dry', projectId: 'garden-planner', over: 'not-it' });
+  check('...nor over another one than it names', stale.status === 409 && (await get('/api/plan/draft?projectId=garden-planner')).j.draft.id === one.id, JSON.stringify(stale.j).slice(0, 200));
+  const over = await post('/api/plan/draft', { goal: 'The pump says when it is dry', projectId: 'garden-planner', over: one.id });
+  const anew = await drafted('garden-planner');
+  check('Start over: the new sentence drafted in its place', over.status === 200 && anew && anew.id !== one.id && anew.goal === 'The pump says when it is dry', JSON.stringify(over.j).slice(0, 200));
+
   // An empty folder of that name: used, as New project uses it.
   const empty = await post('/api/plan/draft', { goal: 'Neighbours swap seeds in spring', newProject: { name: 'Seed swap' } });
   check('an empty folder of that name is used, with its brief', empty.status === 200 && fs.existsSync(path.join(PROJECTS, 'seed-swap', 'BRIEF.md')) && empty.j.made.id === 'seed-swap', JSON.stringify(empty.j).slice(0, 200));

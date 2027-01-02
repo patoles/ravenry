@@ -443,7 +443,7 @@ try {
   const FRESH = path.join(ROOT4, 'fresh-one');
   const nc = (st4.created || [])[0];
   check('New project: a NEW Rex session named after the project, in its folder, and it says so', r.status === 200 && nc && nc.label === 'Fresh One' && nc.cwd === FRESH && /new Rex session/.test(r.j.message || ''), JSON.stringify({ j: r.j, nc }));
-  check('New project: the new session runs claude <prompt> as its program, in its folder', runs(nc, FRESH, 'Read BRIEF.md and start on the first milestone.') && !(st4.keys || {})[nc.block], nc ? JSON.stringify({ command: nc.command && nc.command.slice(5), keys: (st4.keys || {})[nc.block] }) : 'none');
+  check('New project: the new session runs claude <prompt> as its program, in its folder', runs(nc, FRESH, 'Read BRIEF.md, write its first milestone from the goal and start on it.') && !(st4.keys || {})[nc.block], nc ? JSON.stringify({ command: nc.command && nc.command.slice(5), keys: (st4.keys || {})[nc.block] }) : 'none');
   r = await post4('/api/project/revive', { projectId: 'rexproj' });
   st4 = fst(FAKE4);
   const rt = (st4.opened || [])[0];

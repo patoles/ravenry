@@ -201,6 +201,7 @@ final class Board: NSObject {
         deskFiles.hub = hub
         deskFiles.toast = { [weak self] m in self?.said(m) }
         // Closed: a page of your own back to Pages, where it was opened from; else the Desk (DeskView.pageBack).
+        deskFiles.onSheet = { [weak self] in self?.desk.orderPanel() }
         deskFiles.onClose = { [weak self] in self?.desk.pageBack() }
         for f in [plan, idea, alerts, files, decisions, learn, machines, sessionsPage, newProject] as [FormPage] {
             f.isHidden = true

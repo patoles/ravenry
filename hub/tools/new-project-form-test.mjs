@@ -26,6 +26,18 @@ try {
   check('another name: its own brief, as before', /uses this folder too/.test(other.note) && /^Writes BRIEF-harbour\.md in paper-boat/.test(other.foot), JSON.stringify(other));
   const same = await said('Paper-Boat ');
   check('its own name: that project is used, no brief written', same.note === 'paper-boat is a project in this folder already. Start uses it, and no second one is made.' && /^Opens .* in paper-boat, with Claude reading its brief$/.test(same.foot), JSON.stringify(same));
+  // No kind is picked for the person, and a folder that is there needs no goal (a newcomer's recording, 2027-01-02).
+  check('no kind is picked', await pg.$$eval('#modal-form [data-kind]', (els) => els.length > 0 && els.every((e) => e.getAttribute('aria-pressed') !== 'true' && !e.classList.contains('on'))), await pg.$$eval('#modal-form [data-kind]', (els) => els.map((e) => e.outerHTML.slice(0, 90)).join(' | ')));
+  const posts = [];
+  await pg.route('**/api/project/new', async (route) => { posts.push(route.request().postDataJSON()); await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"not made in this test"}' }); });
+  await pg.fill('#modal-form [name="name"]', 'Harbour');
+  await pg.click('#modal-form [type="submit"]');
+  await pg.waitForTimeout(500);
+  check('an existing folder posts without a goal, and no kind', posts.length === 1 && !posts[0].goal && !posts[0].kind && !posts[0].kindText && /paper-boat$/.test(posts[0].existingFolder || ''), JSON.stringify(posts));
+  await pg.click('[data-fmode="new"]');
+  await pg.click('#modal-form [type="submit"]');
+  await pg.waitForTimeout(500);
+  check('a new folder still needs the goal', posts.length === 1, JSON.stringify(posts.slice(1)));
   if (at >= 0) await pg.screenshot({ path: path.resolve(process.argv[at + 1]) });
 } catch (e) { check('the test ran', false, String(e.stack || e)); } finally {
   if (browser) await browser.close();

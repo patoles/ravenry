@@ -6,7 +6,7 @@ import { createGallery, cardPicture, frameTag, videoCant, cantTag } from './gall
 import { fill, shown, startState, projectRows, assistantCards, modelMenu, busyLine, goLabel, startBody, stoppedWhen, moveBody } from './sessions-view.js';
 import { projectPageHtml, projectStripHtml, deskModel, deskHtml, callCard, chatKeyOf, chatHtml, chatPicksHtml, workedFor, focusKey, oneWalk, oneStep, oneHtml, oneBarHtml, DI, CHAT_TEXT, CHAT_NOT, traceHtml, traceStatus, traceHref, liveHref, screenHtml, LIVE_KEYS, canAccept, usageRowHtml, usageSheetHtml } from './desk-view.js';
 import { proofPageHtml, proofHref, frozenChecks } from './proof-view.js';
-import { runFor, machineTag } from './desk-view.js';
+import { runFor, machineTag, ownTitle } from './desk-view.js';
 import { bgOpen, fitBg } from './desk-view.js';
 import { fileSize } from './desk-view.js';
 import { recLine, recOf } from './desk-view.js';
@@ -3271,15 +3271,15 @@ function renderPhoneNav() {
   else if (v === 'desk' && dk.live) {
     // A session's Live screen (the trace picture B): back to where it was opened (its Trace, or the Desk), the project bold and the title grey under it, its chat.
     const l = dk.live;
-    bar = `${ib('', PI.back, S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(l.projectName)}</span><span class="b">${esc(l.title)}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>${sesMore(l.key, l.title || l.projectName)}`;
+    bar = `${ib('', PI.back, S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(l.projectName)}</span><span class="b">${esc(ownTitle(l.projectName, l.title))}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>${sesMore(l.key, l.title || l.projectName)}`;
   } else if (v === 'desk' && dk.trace) {
     // A session's Trace (the trace picture A): back to the Desk, the project bold and the title grey under it, its chat.
     const tr = dk.trace;
-    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(tr.projectName)}${machineTag(tr.machine, S, tr.machineKind)}</span><span class="b">${esc(tr.title)}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`;
+    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(tr.projectName)}${machineTag(tr.machine, S, tr.machineKind)}</span><span class="b">${esc(ownTitle(tr.projectName, tr.title))}</span></span><button class="dk-lk dk-trace" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`;
   } else if (v === 'desk' && dk.chat) {
     // A session's chat (the phone1 picture A, its third frame): back to the Desk, the session, Trace.
     const c = dk.chat;
-    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(c.projectName)}${machineTag(c.machine || (chatRow(c) || {}).machine, S, c.machineKind || (chatRow(c) || {}).machineKind, (chatRow(c) || {}).away || c.away || null)}${c.work ? '' : `<span class="dk-tag dash">${esc(S('desk.sessionTag'))}</span>`}</span><span class="b">${esc(c.title)}</span></span>${c.trace ? `<a class="dk-lk dk-trace" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}${sesMore(c.key, c.title || c.projectName)}`;
+    bar = `${ib('', PI.back, S('desk.backToDesk'), 'fg', 'data-act="pn-back"')}<span class="pn-ttl sm dk-cht"><span class="a">${esc(c.projectName)}${machineTag(c.machine || (chatRow(c) || {}).machine, S, c.machineKind || (chatRow(c) || {}).machineKind, (chatRow(c) || {}).away || c.away || null)}${c.work ? '' : `<span class="dk-tag dash">${esc(S('desk.sessionTag'))}</span>`}</span><span class="b">${esc(ownTitle(c.projectName, c.title))}</span></span>${c.trace ? `<a class="dk-lk dk-trace" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>` : ''}${sesMore(c.key, c.title || c.projectName)}`;
   } else if (v === 'desk' && dk.proof) {
     // A proof full screen (the checker picture C): back to the Desk, the project bold and "Proof 1 of 3" under it, Trace.
     const w = deskProofWork();
@@ -4760,6 +4760,9 @@ async function loadDeskChat({ older = false, full = false } = {}) {
       } else {
         c.error = e.message;
         // A chat the hub cannot read (not a Claude Code session on this Mac): its bubble follows the board's row.
+        // One that comes by itself (`soon`: a new session's, not written yet): read again every 2 s at most.
+        c.soon = !!e.soon;
+        if (!older && e.soon) { c.retryN = Math.min(c.retryN || 0, 1); readAgainIn(c, () => { if (dk.chat === c) loadDeskChat(); }); }
         if (!older) { c.retry = false; c.unread = true; c.at = Date.now(); settleChatWait(c, true); }
       }
       renderDeskChat();
@@ -4802,6 +4805,7 @@ async function loadDeskChat({ older = false, full = false } = {}) {
     settleChatWait(c, true);
   }
   c.error = null;
+  c.soon = false;
   c.unread = false;
   c.loading = false;
   c.at = Date.now();
@@ -4851,7 +4855,7 @@ function hubRead(url, words) {
       clearTimeout(t);
       if (r.ok && j) ok(j);
       else if (r.status >= 500 || !j) again();
-      else no(new Error(j.error || `HTTP ${r.status}`));
+      else no(Object.assign(new Error(j.error || `HTTP ${r.status}`), { soon: !!j.soon }));
     }, () => { clearTimeout(t); again(); });
   });
 }
@@ -4965,12 +4969,12 @@ function renderDeskChat() {
     calls = chatCalls(c).sort((a, b) => (Date.parse(a.at || '') || 0) - (Date.parse(b.at || '') || 0)).map((x) => callCard(x, o));
   }
   chatPulseOn(!!think || chatRunning(c));
-  setHtml('dk-ch-head', padA() ? padPanelHead('chat', c) : `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(c.projectName)}</span><span class="dk-ttl">${esc(c.title)}</span><a class="dk-lk" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>`);
+  setHtml('dk-ch-head', padA() ? padPanelHead('chat', c) : `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(c.projectName)}</span><span class="dk-ttl">${esc(ownTitle(c.projectName, c.title))}</span><a class="dk-lk" href="${escRaw(c.trace)}">${DI.trace}${esc(S('desk.trace'))}</a>`);
   // A card's box being typed in keeps its words, focus and caret: the chat is drawn again once it lets go.
   const a = document.activeElement;
   if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.closest && a.closest('#dk-ch')) dk.stale = true;
   else {
-    chatPatch(document.getElementById('dk-ch'), c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, retry: !!c.retry, think, calls, now: Date.now() + skew, openRuns: c.openRuns, openSent: c.openSent, machine: c.machine || (chatRow(c) || {}).machine || null, ...chatAway(c) }), !c.loading && !!c.drawn);
+    chatPatch(document.getElementById('dk-ch'), c.loading ? `<p class="dk-empty">${esc(S('desk.chatLoading'))}</p>` : chatHtml(items, { t: S, key: c.key, more, loading: !!c.loadingOlder, error: c.error, soon: !!c.soon, retry: !!c.retry, think, calls, now: Date.now() + skew, openRuns: c.openRuns, openSent: c.openSent, machine: c.machine || (chatRow(c) || {}).machine || null, ...chatAway(c) }), !c.loading && !!c.drawn);
     if (!c.loading) c.drawn = true;
     for (const ta of document.querySelectorAll('#dk-ch .dk-card .dk-say textarea')) deskGrowOne(ta);
   }
@@ -5686,7 +5690,7 @@ function padPanelHead(tab, x) {
   const row = (((ui.snap && ui.snap.desk) || {}).sessions || []).find((y) => y.key === x.key) || null;
   const ctx = s && s.ctx && !s.program && Number.isFinite(s.ctx.pct) ? { pct: s.ctx.pct } : null;
   return padPanelHeadHtml({
-    tab, key: x.key, projectName: x.projectName, title: x.title, tabs: !x.shell,
+    tab, key: x.key, projectName: x.projectName, title: ownTitle(x.projectName, x.title), tabs: !x.shell,
     tag: x.work || (row && row.work) || x.shell ? '' : SW('desk.sessionTag'),
     machine: machineTag(x.machine || (row && row.machine), S, x.machineKind || (row && row.machineKind), (row && row.away) || x.away || null),
     model: deskTraceHead(x).model,
@@ -5706,7 +5710,7 @@ function renderDeskTrace() {
   const head = deskTraceHead(tr);
   const o = { t: S, now: Date.now(), head, open: tr.open, whole: tr.whole, confirm: dk.confirm, busy: dk.busy };
   if (head.stream) tr.stream = head.stream;
-  setHtml('dk-tr-head', padA() ? padPanelHead('trace', tr) : `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(tr.projectName)}</span><span class="dk-ttl">${esc(tr.title)}</span><button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`);
+  setHtml('dk-tr-head', padA() ? padPanelHead('trace', tr) : `<button class="dk-lk" data-act="pn-back">${esc(S('desk.backToDesk'))}</button><span class="dk-proj">${esc(tr.projectName)}</span><span class="dk-ttl">${esc(ownTitle(tr.projectName, tr.title))}</span><button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${tr.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`);
   setHtml('dk-tr-st', traceStatus(head, o));
   setHtml('dk-tr-body', tr.loading ? `<p class="dk-empty">${esc(S('ptrace.loading'))}</p>` : tr.retry && !tr.calls.length && !tr.plan ? `<p class="dk-empty">${esc(S('ptrace.retrying'))}</p>` : tr.error && !tr.at ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : tr.error && !tr.calls.length && !tr.plan ? `<p class="dk-empty">${esc(S('ptrace.cantRead'))} ${esc(tr.error)}</p>` : traceHtml(tr, o));
 }
@@ -5856,7 +5860,7 @@ function renderDeskLive() {
   if (deskLiveNames(l)) renderPhoneNav();
   const head = deskTraceHead(l);
   const o = { t: S, now: Date.now(), head };
-  setHtml('dk-ls-head', padA() ? padPanelHead('live', l) : `<button class="dk-lk" data-act="pn-back">${esc(S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'))}</button><span class="dk-proj">${esc(l.projectName)}</span><span class="dk-ttl">${esc(l.title)}</span>${l.shell ? '' : `<button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`}`);
+  setHtml('dk-ls-head', padA() ? padPanelHead('live', l) : `<button class="dk-lk" data-act="pn-back">${esc(S(l.from ? 'plive.backToTrace' : 'desk.backToDesk'))}</button><span class="dk-proj">${esc(l.projectName)}</span><span class="dk-ttl">${esc(ownTitle(l.projectName, l.title))}</span>${l.shell ? '' : `<button class="dk-lk" data-dk="chat" data-dk-key="${escRaw(`s:${l.key}`)}">${DI.chat}${esc(S('ptrace.chat'))}</button>`}`);
   setHtml('dk-ls-st', traceStatus(head, o, S('plive.label')) + (dkLsSelected() ? `<span class="ls-held">${esc(S('plive.held'))}</span>` : ''));
   const empty = (words) => `<p class="ls-empty">${esc(words)}</p>`;
   const note = l.away ? `<p class="ls-note">${esc(l.away.words)}</p>` : l.error && l.text != null ? `<p class="ls-note">${esc(S('plive.notUpdating', { why: l.error }))}</p>` : '';
@@ -7506,7 +7510,7 @@ async function openModal({ mode, projectId, ideaId, prefill = {}, from = null })
   const meta = await loadMeta();
   const p = projectId ? project(projectId) : null;
   const asDefault = asKind(asView().startWith);
-  ui.modal = { mode, projectId, ideaId, kind: prefill.kind || (mode === 'new' ? 'Web game' : null), stage: prefill.stage || null, folderMode: from ? 'existing' : 'new', pick: null, finder: [], showAll: false, known: null, choosing: false, parent: null, parentWaiting: false, from, asDefault, assistant: from && from.assistant ? asKind(from.assistant) : asDefault };
+  ui.modal = { mode, projectId, ideaId, kind: prefill.kind || null, stage: prefill.stage || null, folderMode: from ? 'existing' : 'new', pick: null, finder: [], showAll: false, known: null, choosing: false, parent: null, parentWaiting: false, from, asDefault, assistant: from && from.assistant ? asKind(from.assistant) : asDefault };
   const title = mode === 'brief' ? `Brief for ${p ? p.name : ''}` : 'New project';
   const briefWhere = p ? (p.briefExpected || (p.shared.length ? `${p.folderShort}/BRIEF-${p.id}.md` : `${p.folderShort}/BRIEF.md`)) : '';
   $('#modal').innerHTML = `<div class="modal-back" id="modal-back">
@@ -7520,7 +7524,7 @@ ${mode === 'new' ? `<label class="inp">Name<input name="name" placeholder="e.g. 
 <div style="display: flex; flex-wrap: wrap; gap: 6px" id="kinds" role="group" aria-label="Kind">${(meta.kinds || KINDS).map((k) => `<button type="button" class="btn sm ${ui.modal.kind === k ? 'on' : ''}" data-kind="${escRaw(k)}" aria-pressed="${ui.modal.kind === k}">${esc(k)}</button>`).join('')}</div>
 <input name="kindText" aria-label="Describe the kind in your own words" placeholder="Or in your own words, e.g. a Mac menu-bar app, a music practice tool">
 </div>
-<label class="inp">Goal<textarea name="goal" placeholder="One or two sentences. What are we making and why?" required></textarea></label>
+<label class="inp">Goal<textarea name="goal" placeholder="One or two sentences. What are we making and why?"></textarea></label>
 <label class="inp">Done means<textarea name="doneMeans" placeholder="How we'll both know it's finished"></textarea></label>
 <label class="inp">First milestones<textarea name="milestones" placeholder="One per line. The agent breaks each into tasks and ticks them as it commits."></textarea></label>
 <div class="inp">Rules
@@ -7741,7 +7745,8 @@ async function submitModal() {
   const err = $('#m-err');
   const show = (msg) => { err.textContent = msg; err.hidden = !msg; };
   if (m.mode === 'new' && !v.name.trim()) { show('Give it a name first.'); f.elements.name.focus(); return; }
-  if (!v.goal.trim()) { show('Write the goal: one or two sentences.'); f.elements.goal.focus(); return; }
+  // A folder that is there already needs none (server/create.mjs validate).
+  if (!v.goal.trim() && !(m.mode === 'new' && m.folderMode === 'existing')) { show('Write the goal: one or two sentences.'); f.elements.goal.focus(); return; }
   show('');
   const go = $('#m-go');
   const label = go.textContent;

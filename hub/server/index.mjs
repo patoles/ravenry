@@ -2106,7 +2106,7 @@ function mapProc(p, { evAll = ev.all, hooks = [], boardTab = null } = {}) {
   const tabs = p.ravenryId && otherTabs.ravenry ? otherTabs.ravenry.tabs : null;
   const tab = tabs ? tabs.get(term.tabIdFor('ravenry', p.ravenryId)) || null : null;
   const inside = tab && procState.procs.some((x) => x !== p && x.pid !== p.pid && x.ravenryId === p.ravenryId && x.startedAt < p.startedAt && !endedProcs.has(`${x.pid}@${x.startedAt}`));
-  return sess.mapProcess(p, { evAll, hooks, boardTab, agent: tab && !inside ? tab.agent : null });
+  return sess.mapProcess(p, { evAll, hooks, boardTab, agent: tab && !inside ? tab.agent : null, own: sessionNames.processSession });
 }
 
 // The sessions running in a Ravenry pane here that no event tells of: a
@@ -2114,8 +2114,8 @@ function mapProc(p, { evAll = ev.all, hooks = [], boardTab = null } = {}) {
 // session has no events (no hook has fired since the hub started and the
 // daemon's reports no longer hold it, or no hooks at all). Each is a
 // summary as events.summarize makes, from the process: its pane, folder,
-// assistant and start, and the session id its pane's state or its launch
-// argument gives, else "pane-<pane>" with `anon` (its row has no session
+// assistant and start, and the session id its pane's state, Claude Code's
+// own file of the process or its launch argument gives, else "pane-<pane>" with `anon` (its row has no session
 // id). So the board lists every pane session from the start, never waiting
 // for a hook event (2026-11-08: after an update restarted the hub, a session in a pane
 // showed nowhere until it was typed into).
@@ -5751,14 +5751,14 @@ async function planWrite(req, res, p) {
   const project = findProject(body.projectId);
   if (!project) return sendJson(res, 404, { error: 'No such project.', ...(made ? { made } : {}) });
   const c = cfg();
-  const fail = (e) => sendJson(res, e.status || 500, { error: e.message || String(e), ...(made ? { made } : {}) });
+  const fail = (e) => sendJson(res, e.status || 500, { error: e.message || String(e), ...(e.code === 'unfinished' ? { code: e.code, draft: planner.view(project.id) } : {}), ...(made ? { made } : {}) });
   const ok = (extra = {}) => sendJson(res, 200, { ok: true, draft: planner.view(project.id), ...(made ? { made } : {}), ...extra });
   let { file, brief } = planBrief(project);
   let started = null;
   const act = p.slice('/api/plan/'.length);
   try {
-    if (act === 'draft') { planner.start(project, brief, { goal: body.goal, files: body.files }, c); return ok(); }
-    if (act === 'own') { planner.start(project, brief, { own: body.text, files: body.files }, c); return ok(); }
+    if (act === 'draft') { planner.start(project, brief, { goal: body.goal, files: body.files, over: body.over || null }, c); return ok(); }
+    if (act === 'own') { planner.start(project, brief, { own: body.text, files: body.files, over: body.over || null }, c); return ok(); }
     if (act === 'revise') { planner.revise(project, brief, { comment: body.comment || null, message: body.message || null, files: body.files }, c); return ok(); }
     if (act === 'edit') { planner.edit(project, brief, { answer: body.answer || null, order: body.order || null, remove: body.remove || null }, c); return ok(); }
     if (act === 'halt') { planner.stop(project.id); return ok(); }
@@ -6115,7 +6115,8 @@ talk.init({
 function talkDeskText() {
   const ws = (snapshot.works || []).filter((w) => w.state !== 'accepted');
   const lines = ws.map((w) => `- ${w.projectName}: "${w.title}", ${w.state}${w.line ? `: ${w.line}` : ''}${w.model && w.model.name ? ` (${w.model.name})` : ''}${w.total ? `, ${(w.tally || w).proven} of ${w.total} done-when checks proven${w.tally && w.tally.ticked ? `, ${w.tally.ticked} ticked by the worker` : ''}` : w.fromTalk ? ', no done-when yet' : ''}`);
-  const names = ((reg && reg.projects) || []).filter((p) => !p.hidden).map((p) => p.name);
+  // Each with its folder: where the lead looks for files (never the whole home folder).
+  const names = ((reg && reg.projects) || []).filter((p) => !p.hidden).map((p) => `${p.name}${p.machine ? ` (on ${p.machine})` : p.folder ? ` (${short(p.folder)})` : ''}`);
   // Work noted in Talk that nobody started, with its item, so the lead can move one noted in the wrong project.
   const notes = talk.workNotes().map((n) => `- ${n.id}: ${n.projectName}, "${n.title}"`);
   // Work written for a project that does not exist yet: the person's Make the project records it.
@@ -6965,6 +6966,15 @@ async function deskChecks(req, res) {
   return sendJson(res, 200, { ok: true, checks: d.checks.length, outcome: d.outcome });
 }
 
+// Why a session has no chat to give now. `soon`: it comes by itself (a Claude Code session that has not written its
+// transcript yet, or one whose transcript is being brought from its machine), so the client reads again until it does.
+function noChatYet(b, file) {
+  if (!b) return { error: word('desk.chatCantRead') };
+  if (sessionMachine(b.s)) return { error: `Its chat is on its way from ${sessionMachine(b.s)}.`, soon: true };
+  if (b.s.program || asst.kindOf(b.s.assistant) !== 'claude') return { error: 'No chat for that session: Ravenry reads the chats of Claude Code sessions.' };
+  return file ? { error: word('desk.chatCantRead') } : { error: word('desk.chatSoon'), soon: true };
+}
+
 // A session's chat, for GET /api/desk/chat and /api/desk/chat/image (see
 // handleRequest): its session by the Desk's key, its transcript the one this
 // tick read (a Claude Code transcript on this Mac only), its pane's cards
@@ -6974,7 +6984,7 @@ async function deskChat(req, res, p, url) {
   const key = String(url.searchParams.get('key') || '');
   const b = key ? boardTabs.find((x) => sidebar.sessionKey(x.project.id, x.s) === key) : null;
   const file = b && b.s.transcript && b.s.transcript.path;
-  if (!file || !(chat.isClaudeTranscript(file) || places.isMirroredTranscript(file))) return sendJson(res, 404, { error: b && sessionMachine(b.s) ? `Its chat is on its way from ${sessionMachine(b.s)}.` : 'No chat for that session: Ravenry reads the chats of Claude Code sessions.' });
+  if (!file || !(chat.isClaudeTranscript(file) || places.isMirroredTranscript(file))) return sendJson(res, 404, noChatYet(b, file));
   if (p === '/api/desk/chat/image') {
     const pic = chat.chatImage(file, url.searchParams.get('ref') || '');
     if (!pic) return sendJson(res, 404, { error: 'Not a picture of this session\'s chat.' });
@@ -6984,7 +6994,7 @@ async function deskChat(req, res, p, url) {
   const pane = paneOfSurface(b.s.surfaceId);
   // Its cards by pane and machine (a pane is named on its own machine, docs/REMOTE.md F3).
   const machine = sessionMachine(b.s) || null;
-  if (machine && !places.isMirroredTranscript(file)) return sendJson(res, 404, { error: `Its chat is on its way from ${machine}.` });
+  if (machine && !places.isMirroredTranscript(file)) return sendJson(res, 404, noChatYet(b, file));
   const cards = pane ? checkpoints.list({ all: true }).filter((c) => c.pane === pane && (c.machine || null) === machine) : [];
   const row = snapshot.desk && Array.isArray(snapshot.desk.sessions) ? snapshot.desk.sessions.find((x) => x.key === key) : null;
   const running = row ? row.group === 'moving' : b.s.state === 'working';
@@ -6997,7 +7007,8 @@ async function deskChat(req, res, p, url) {
   // What is new since the client's last read (`tail`, the `next` it gave): a chat open while its session writes.
   const tail = url.searchParams.get('tail');
   const page = chat.chatPage(file, { before, limit: url.searchParams.get('limit'), cards, earlierOf, running, live, since, tail });
-  if (!page) return sendJson(res, before || tail ? 400 : 404, { error: before || tail ? 'That cursor is not one of this chat\'s.' : 'That session\'s transcript cannot be read.' });
+  // Its file named but not written yet: it comes (noChatYet).
+  if (!page) return before || tail ? sendJson(res, 400, { error: 'That cursor is not one of this chat\'s.' }) : sendJson(res, 404, noChatYet(b, fs.existsSync(file) ? file : null));
   // Read: its transcript's writes told on every stream for a while (event chat), so it reads them as they come.
   chatwatch.watch(key, file);
   // On another machine: each reply's files, looked up there (docs/REMOTE.md, the files inline picture A).

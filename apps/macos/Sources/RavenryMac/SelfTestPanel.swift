@@ -70,6 +70,7 @@ extension SelfTestBoard {
         np.redraw()
         np.buttons["go"]?.performClick(nil)
         settle(0.3)
+        check("np_no_kind_picked", np.kind == nil && (np.buttons.filter { $0.key.hasPrefix("kind:") }.allSatisfy { $0.value.accessibilityValue() as? Bool != true }), np.kind ?? "none")
         check("np_needs_goal", np.error == "Write the goal: one or two sentences.", np.error ?? "no error")
         check("np_folder_follows_name", shows(np, "kite-tracker") && shows(np, "Makes kite-tracker, writes BRIEF.md, then opens a cmux workspace with Claude reading it"), texts(np).filter { $0.contains("kite") }.joined(separator: " | "))
         np.field("goal", "").text = "Track the kites over the bay on a map."
@@ -131,12 +132,15 @@ extension SelfTestBoard {
         check("np_finder_folder", np.pick == stamps && np.folderRows[stamps] != nil && shows(np, "From Finder") && shows(np, "No project on the board uses this folder yet."), np.pick ?? "none")
         if let r = np.folderRows[lhFolder] { click(r) }
         pictures("np-existing")
-        np.field("goal", "").text = "Tools to time the lamp."
+        // No goal and no kind: a folder that is there already needs neither.
         let s1 = hub.sentBodies.count
         np.buttons["go"]?.performClick(nil)
         check("np_existing_made", wait(15) { np.made != nil }, np.error ?? "no answer")
         let b1 = hub.sentBodies.dropFirst(s1).first { $0.path == "/api/project/new" }?.body ?? [:]
         check("np_existing_posts_folder", b1["existingFolder"] as? String == lhFolder, "\(b1)")
+        check("np_existing_needs_no_goal_nor_kind", b1["goal"] as? String == "" && b1["kind"] == nil, "\(b1)")
+        let lamp = (try? String(contentsOfFile: (lhFolder as NSString).appendingPathComponent("BRIEF-lamp-tools.md"), encoding: .utf8)) ?? ""
+        check("np_existing_brief_says_no_kind", !lamp.isEmpty && !lamp.contains("Kind:") && !lamp.contains("Goal:") && !lamp.contains("first milestone"), lamp.replacingOccurrences(of: "\n", with: " | "))
         check("np_existing_own_brief", FileManager.default.fileExists(atPath: (lhFolder as NSString).appendingPathComponent("BRIEF-lamp-tools.md")) && FileManager.default.fileExists(atPath: (lhFolder as NSString).appendingPathComponent("BRIEF.md")))
         np.chooseFolder = oldChoose
 

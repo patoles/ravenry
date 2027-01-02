@@ -58,7 +58,8 @@ final class NewProjectPage: FormPage {
     private var showAll = false
     /// "Change for this one": another parent for this project's new folder.
     private var parent: (folder: String, short: String, taken: [String])?
-    private(set) var kind: String? = "Web game"
+    /// None until the person picks one.
+    private(set) var kind: String?
     private(set) var assistant = "claude"
     private var asDefault = "claude"
     private(set) var error: String?
@@ -115,7 +116,7 @@ final class NewProjectPage: FormPage {
         // The session's own assistant: the one the hub lists whose kind it names, else Claude Code.
         assistant = f?.assistant.map { a in Assistants.list.first { a.contains($0.id) }?.id ?? "claude" } ?? asDefault
         folderMode = f != nil ? "existing" : "new"
-        kind = "Web game"; pick = nil; parent = nil; finder = []; showAll = false; error = nil; made = nil; starting = false
+        kind = nil; pick = nil; parent = nil; finder = []; showAll = false; error = nil; made = nil; starting = false
         for k in ["name", "kindText", "goal", "doneMeans", "milestones", "rules"] { clear(k) }
         // "kite-tracker" -> "Kite Tracker".
         if let f {
@@ -493,7 +494,8 @@ final class NewProjectPage: FormPage {
             if let k, let f = fields[k] { window?.makeFirstResponder(f.field) }
         }
         if name.isEmpty { say(t("np.needName"), "name"); return }
-        if typed("goal").isEmpty { say(t("np.needGoal"), "goal"); return }
+        // A folder that is there already needs no goal (hub/server/create.mjs validate).
+        if folderMode == "new" && typed("goal").isEmpty { say(t("np.needGoal"), "goal"); return }
         let fromHere = from != nil && folderMode == "existing"
         let existing: String? = fromHere ? from?.folder : folderMode == "existing" ? picked()?["folder"] as? String : nil
         if folderMode == "existing" && existing == nil { say(t("np.needFolder"), nil); return }

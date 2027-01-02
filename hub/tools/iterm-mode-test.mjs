@@ -237,7 +237,7 @@ try {
   const nt = (st.opened || [])[opened0];
   const FRESH = path.join(ROOTDIR, 'fresh-one');
   check('New project: ok, and says it opened a new iTerm2 tab', r.status === 200 && /new iTerm2 tab/.test(r.j.message || ''), JSON.stringify(r.j));
-  check('New project: one new iTerm2 tab, whose own program is claude <prompt> in the folder, nothing typed', runsIn(nt, FRESH, 'Read BRIEF.md and start on the first milestone.') && !(st.keys || {})[nt.uuid], nt ? JSON.stringify({ keys: (st.keys || {})[nt.uuid], command: (nt.command || '').slice(-200) }) : 'no tab');
+  check('New project: one new iTerm2 tab, whose own program is claude <prompt> in the folder, nothing typed', runsIn(nt, FRESH, 'Read BRIEF.md, write its first milestone from the goal and start on it.') && !(st.keys || {})[nt.uuid], nt ? JSON.stringify({ keys: (st.keys || {})[nt.uuid], command: (nt.command || '').slice(-200) }) : 'no tab');
   check('New project: folder, brief and a registry entry with no cmux workspace', fs.existsSync(path.join(FRESH, 'BRIEF.md')) && reg().projects.some((p) => p.folder === FRESH && p.workspaces.length === 0));
 
   // Revive: a new tab in the window of the project's own iTerm2 session.
