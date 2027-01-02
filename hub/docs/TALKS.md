@@ -72,7 +72,8 @@ it). Errors are written to be shown as they are.
   `command`, `secret`, `check` (look at the result) or `reply` (it stopped
   and reads your next message). `card` is the id in `state.checkpoints`
   (answered as today, `POST /api/checkpoints/answer`), or null. A wait with
-  no card is a question of the plan (`POST /api/plan/answer`), a result to
+  no card is a question of the plan (`POST /api/works/answer { "id": work,
+  "choice" or "text" }`, its choices in the work's `gate`), a result to
   accept (`POST /api/works/accept { "id": work }`), or a plain reply.
 - `work` is the id in `state.works`, whose entry has `talk`: the
   conversation's id. Draw the two as one.
@@ -136,7 +137,9 @@ fields, and
 
 - Messages: `you`, `reply`, `switch` (another agent or model from here),
   `moved` (`project` or null), `started` (Start was pressed; `plan` its
-  revision, `branch`, `project`). Messages of the work come in the same list,
+  revision, `branch`, `project`), `asked` (a question of the work, `text`, and
+  what you answered, `answer`, null for a secret). Messages of the work come in
+  the same list (a `reply` of it has `work: true`),
   with the same ids on every read. `plan` on a reply: that reply gave this
   revision of the plan. `read`: how many files that reply read before it
   answered; it changed none.
@@ -172,3 +175,60 @@ fields, and
 
 A refused new project has the same codes as New work: `project` (one of that
 name, in `project`) and `exists` (the folder is there, in `folder`).
+
+Two things of a conversation from an older Talk: `noted` lists what it wrote
+down as work (`{ "id", "text", "project", "work" }`), still started from
+Ideas; and it can be answered here like any other.
+
+## Before Start: reading, never writing
+
+The agent runs one turn per message (`talkrunners.mjs`, the command with
+`reads`), in the conversation's own folder (`<RAVENRY_HOME>/talk/rooms/<id>`),
+never in the project's: so no permission rule or hook a project carries is
+loaded. It reads the project by its path. 15 minutes at most per answer.
+
+| Agent | What keeps it from writing |
+|---|---|
+| Claude Code | only the tools Read, Glob, Grep, WebFetch, WebSearch; and macOS's sandbox around it, every project closed to writes |
+| Codex | its own read-only sandbox, with no folder writable (the temporary ones neither) and no network for its commands |
+| OpenCode | edit, commands and other agents denied; and the sandbox |
+| Antigravity CLI | commands and file writes denied; and the sandbox; never through a shared server of its own (`--no-server`) |
+
+The places macOS guards stay closed to all four (`guarded.mjs`). On Linux
+there is no sandbox around Claude Code, OpenCode and Antigravity CLI: their
+own limits alone hold.
+
+An agent here has no command to run, so what it marks (decided, still open, a
+plan, other tasks) comes in one block at the end of its answer, which the hub
+takes out. A plan is checked as New work's is (`planner.mjs` validateDraft);
+one that does not check out goes back to the agent once, by itself. What is
+known of a project (its rules, its decisions) goes in the first message. The
+kind of a project is a label in Ravenry: no agent is told it.
+
+## What Start does for each agent
+
+The plan is written in the project's brief as New work writes one, beside
+whatever runs. A project with a git commit gets a worktree and a branch for
+it; another is worked in its own folder. Then the conversation's agent, on its
+own model, starts there as a worker ([docs/WORKERS.md](../../docs/WORKERS.md)),
+whatever the person's setting for cards is. A Start that fails leaves nothing
+behind: no plan, no worktree. Only a new project's folder stays once made.
+
+(Each agent: being measured.)
+
+After Start the hub follows the work's trace, so what it says lands in the
+same messages. A message goes to the agent at work. With another agent or
+model chosen at rest, the next message ends the one before and starts the new
+one in the same folder: the same agent on its session, another with the
+conversation in words. Once done, a message is read and answered again, from
+the conversation in words, and a new plan can be started: a new piece of work
+in the same conversation.
+
+## Kept
+
+`<RAVENRY_HOME>/talk/threads/<id>.json` (0600), one file per conversation, its
+pictures in `talk/pics/<id>`. Deleting removes them, and Claude Code's
+transcript when the conversation never became work.
+
+Tests: `hub/tools/talks-test.mjs` (stand-in agents);
+`hub/tools/talks-live.mjs`, by hand, one real conversation per agent.

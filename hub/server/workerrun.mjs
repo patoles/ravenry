@@ -42,7 +42,12 @@
 // session in print mode here. One driver at a time, always.
 //
 //   node workerrun.mjs --dir D --session ID [--resume] [--terminal] [--prompt FILE]
-//                      [--allowed JSON] [--name WORDS] -- CLAUDE
+//                      [--allowed JSON] [--name WORDS] [--model M] [--opened] [--carry FILE] -- CLAUDE
+//
+// --opened (with --resume): the session is a conversation's (server/talks.mjs),
+// begun where it could only read: it is opened here with what the person's own
+// settings allow. --carry: that conversation in words, which go before the
+// first words when its session does not open again, or none is given.
 //
 // --resume with --prompt: a runner that died started again on its session
 // (the hub's words for it go first); --terminal: it starts in its terminal
@@ -66,7 +71,7 @@ const dash = argv.indexOf('--');
 const opts = {};
 for (let i = 0; i < (dash < 0 ? argv.length : dash); i++) {
   const k = argv[i].replace(/^--/, '');
-  if (k === 'resume' || k === 'terminal') { opts[k] = true; continue; }
+  if (k === 'resume' || k === 'terminal' || k === 'opened') { opts[k] = true; continue; }
   opts[k] = argv[i + 1];
   i++;
 }
@@ -186,7 +191,11 @@ let calls = new Map(); // tool_use_id -> the call, while it runs
 
 // The person's "Allow for this session" answers are kept for as long as this
 // work runs: a takeover and a hand back start a new process.
-const claudeArgs = (resume) => printArgs({ session: st.session, resume, allowed: st.sessionRules });
+const claudeArgs = (resume) => printArgs({ session: st.session, resume, allowed: st.sessionRules, model: opts.model || null });
+// The first words of a session that does not hold the conversation they come from: that conversation, then them. Once.
+let carry = null;
+try { carry = opts.carry ? fs.readFileSync(opts.carry, 'utf8').trim() || null : null; } catch { carry = null; }
+const withCarry = (prompt) => { const c = carry; carry = null; st.carried = !!c || undefined; return c ? `${c}\n\n${prompt || ''}`.trim() : prompt; };
 const callOf = (name, input) => callWords(name, input, st.cwd);
 
 function send(o) {
@@ -262,7 +271,7 @@ function startStream({ resume, prompt = null }) {
     if (ending) return;
     // Claude Code resumed a session that has nothing written yet (its first turn never ran: a sign-in it lacked):
     // the same session again, started fresh.
-    if (!tp && lastStart && lastStart.resume && /No conversation found/i.test(errTail) && !freshTried) { freshTried = true; startStream({ resume: false, prompt: lastStart.prompt }); return; }
+    if (!tp && lastStart && lastStart.resume && /No conversation found/i.test(errTail) && !freshTried) { freshTried = true; startStream({ resume: false, prompt: withCarry(lastStart.prompt) }); return; }
     // A Stop it did not honour (section 4): ended, and the session goes on in a new process.
     if (forced) { forced = false; const then = forcedSay; forcedSay = null; say('Stop', 'It did not stop, so Ravenry ended it; it goes on on the same session.', C.dim); startStream({ resume: true, prompt: then }); return; }
     // It ended by itself (a sign-in it lacks, a crash): the runner stays, says why on the Desk, and the next words sent
@@ -847,7 +856,7 @@ async function takeover() {
   process.stdout.write(`\n${col(C.dim, `${clock()}  Its terminal, on the same session. Quit it (or Back to cards on the Desk) to give it back to the cards.`)}\n\n`);
   keys(false);
   // Claude Code's session before its first turn has nothing to resume: its terminal starts it under the same id.
-  tui = spawn(BIN, tp ? (st.session || !CODEX ? tp.tuiArgs(st.session) : ['--no-daemon']) : (st.turns || opts.resume ? tuiArgs(st.session) : ['--session-id', st.session]), { stdio: 'inherit', env: tp && tp.tuiEnv ? tp.tuiEnv(ENV) : ENV });
+  tui = spawn(BIN, tp ? (st.session || !CODEX ? tp.tuiArgs(st.session) : ['--no-daemon']) : (st.turns || opts.resume ? tuiArgs(st.session, { model: opts.model || null }) : ['--session-id', st.session]), { stdio: 'inherit', env: tp && tp.tuiEnv ? tp.tuiEnv(ENV) : ENV });
   st.child = tui.pid || null;
   write();
   const me = tui;
@@ -921,13 +930,13 @@ function keys(on) {
 // ACP CLI (server/workeracp.mjs): the runner's own state, journal and log handed to each, so its status.json,
 // trace.jsonl and pane read as a Claude Code worker's.
 const side = {
-  st, NAME, C, one, col, write, journal, say, note, callOf, sayNow, closeRequest, clearStopTimers, turnOver, afterTurn, record,
+  st, NAME, C, one, col, write, journal, say, note, callOf, sayNow, closeRequest, clearStopTimers, turnOver, afterTurn, record, withCarry,
   // What went wrong, said by each transport the same way (step 6).
   beat: () => beat(), badLine: () => badLine(true), limitHit: (o) => limitHit(o), signedOut: (w) => signedOut(w), streamChanged: (w) => streamChanged(w), turnEnded: (ok) => turnEnded(ok),
   send: (o) => { if (!child || !child.stdin || child.stdin.destroyed) return false; const s = JSON.stringify(o); record(JSON.stringify({ sent: redact(o) })); try { child.stdin.write(s + '\n'); return true; } catch { return false; } },
 };
-const cx = CODEX ? codexTransport(side, { model: opts.model || null, fallback: opts.fallback || null }) : null;
-const tp = cx || (OPENCODE ? opencodeTransport(side) : ACP ? acpTransport(side, { cli: ASSISTANT }) : null);
+const cx = CODEX ? codexTransport(side, { model: opts.model || null, fallback: opts.fallback || null, opened: !!opts.opened }) : null;
+const tp = cx || (OPENCODE ? opencodeTransport(side, { model: opts.model || null }) : ACP ? acpTransport(side, { cli: ASSISTANT, model: opts.model || null }) : null);
 // A line it sent, as events.jsonl keeps it: a secret answer never written down.
 function redact(o) {
   const a = o && o.result && o.result.answers;
@@ -1063,7 +1072,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
   head();
   listen();
   keys(true);
-  if (opts.terminal) { st.drive = 'cards'; takeover(); } else startStream({ resume: !!opts.resume, prompt });
+  if (opts.terminal) { st.drive = 'cards'; takeover(); } else startStream({ resume: !!opts.resume, prompt: opts.resume ? prompt : withCarry(prompt) });
   // A heartbeat, so the hub tells a live runner from one that died without a word.
   setInterval(() => { if (Date.now() - writeAt > 2000) write(); }, 2000);
 }

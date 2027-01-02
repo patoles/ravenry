@@ -214,7 +214,7 @@ try {
   x = await api('/api/project/new', { name: 'Nothing said', ...bare });
   check('a new folder still needs its goal', x.status === 400 && /goal/i.test(x.j.error) && !fs.existsSync(path.join(PROJECTS, 'nothing-said')), `${x.status} ${x.j.error}`);
   x = await api('/api/project/new', { name: 'Kind typed', ...bare, kind: 'Other', kindText: 'A lamp', existingFolder: CODE });
-  check('a kind the person typed is written', x.status === 200 && /Kind: A lamp/.test(fs.readFileSync(path.join(CODE, 'BRIEF-kind-typed.md'), 'utf8')), JSON.stringify(x.j));
+  check('a kind the person typed is the project\'s label, never written for its agents', x.status === 200 && !/Kind:/.test(fs.readFileSync(path.join(CODE, 'BRIEF-kind-typed.md'), 'utf8')) && reg().projects.some((p) => p.name === 'Kind typed' && p.kind === 'A lamp'), JSON.stringify(x.j));
 
   // ---- the new-folder path, as before
   x = await api('/api/project/new', form('Taken'));
